@@ -1,0 +1,16 @@
+services:
+  database:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: subway
+      POSTGRES_USER: subway
+      # Local development only. A deployed server sets its own password.
+      POSTGRES_PASSWORD: subway_local
+    ports:
+      # Bound to 127.0.0.1 so only this machine can reach the database.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - database-data:/var/lib/postgresql
+
+volumes:
+  database-data:
