@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import io.github.ajetli.subway.realtime.LiveStopTime;
 import io.github.ajetli.subway.realtime.LiveTrip;
+import io.github.ajetli.subway.realtime.TripMatcher;
 import io.github.ajetli.subway.schedule.Direction;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.ScheduleParser;
@@ -73,7 +74,7 @@ class ArrivalBoardTest {
                 """);
         Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), files);
         Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
-        board = new ArrivalBoard(schedule);
+        board = new ArrivalBoard(schedule, new TripMatcher(schedule));
     }
 
     @Test
@@ -193,7 +194,8 @@ class ArrivalBoardTest {
                 DWELL-Weekday-00_048000_1..S03R,103S,08:04:00,08:04:00,2
                 """);
         Path zip = TestScheduleZip.write(tempFolder.resolve("dwell.zip"), files);
-        ArrivalBoard dwellBoard = new ArrivalBoard(ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder)));
+        Schedule dwellSchedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        ArrivalBoard dwellBoard = new ArrivalBoard(dwellSchedule, new TripMatcher(dwellSchedule));
 
         Instant whileBoarding = Instant.parse("2026-11-23T13:01:00Z");
         List<Arrival> duringStop = dwellBoard.arrivalsAt(VAN_CORTLANDT_COMPLEX, List.of(), whileBoarding, ONE_HOUR);

@@ -44,6 +44,10 @@ public class TripMatcher {
         }
     }
 
+    public Schedule schedule() {
+        return schedule;
+    }
+
     /**
      * Matches every live train, in the order given. Use this over match() when all the trains are at hand:
      * two trains that share an ID can only be told apart by looking at both.

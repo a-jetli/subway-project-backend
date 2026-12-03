@@ -6,15 +6,21 @@ import io.github.ajetli.subway.realtime.LiveFeedSnapshot;
 import io.github.ajetli.subway.realtime.LivePosition;
 import io.github.ajetli.subway.realtime.LiveStopTime;
 import io.github.ajetli.subway.realtime.LiveTrip;
+import io.github.ajetli.subway.realtime.MatchedTrain;
 import io.github.ajetli.subway.realtime.TrainStatus;
+import io.github.ajetli.subway.realtime.TripMatch;
+import io.github.ajetli.subway.realtime.TripMatcher;
 import io.github.ajetli.subway.schedule.Direction;
 import io.github.ajetli.subway.schedule.Route;
 import io.github.ajetli.subway.schedule.Schedule;
+import io.github.ajetli.subway.schedule.ServiceTime;
 import io.github.ajetli.subway.schedule.StationComplex;
 import io.github.ajetli.subway.schedule.StationDetails;
 import io.github.ajetli.subway.schedule.Stop;
+import io.github.ajetli.subway.schedule.StopTime;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -88,18 +94,21 @@ public class ApiResponses {
     }
 
     /**
-     * Every train's last known position, joined with its live predictions (from memory) for the next stop
-     * and where it's headed. A train that dropped out of the feeds still shows, with no next stop.
+     * Every train's last known position, joined with its live predictions (from memory) for the next stop,
+     * where it's headed, and its timetable times around the next stop. A train that dropped out of the feeds
+     * still shows, with no next stop.
      */
-    public static List<ApiJson.Train> trains(Schedule schedule, List<LivePosition> positions, List<LiveTrip> liveTrips) {
-        Map<String, LiveTrip> liveTripsByKey = new HashMap<>();
-        for (LiveTrip liveTrip : liveTrips) {
-            liveTripsByKey.put(tripKey(liveTrip.tripId(), liveTrip.startDate().toString()), liveTrip);
+    public static List<ApiJson.Train> trains(Schedule schedule, TripMatcher tripMatcher,
+                                             List<LivePosition> positions, List<LiveTrip> liveTrips) {
+        Map<String, MatchedTrain> matchedTrainsByKey = new HashMap<>();
+        for (MatchedTrain matchedTrain : tripMatcher.matchAll(liveTrips)) {
+            LiveTrip liveTrip = matchedTrain.liveTrip();
+            matchedTrainsByKey.put(tripKey(liveTrip.tripId(), liveTrip.startDate().toString()), matchedTrain);
         }
         List<ApiJson.Train> trains = new ArrayList<>();
         for (LivePosition position : positions) {
-            LiveTrip liveTrip = liveTripsByKey.get(tripKey(position.tripId(), position.startDate().toString()));
-            trains.add(toTrainJson(schedule, position, liveTrip));
+            MatchedTrain matchedTrain = matchedTrainsByKey.get(tripKey(position.tripId(), position.startDate().toString()));
+            trains.add(toTrainJson(schedule, position, matchedTrain));
         }
         trains.sort(Comparator.comparing(ApiJson.Train::routeId).thenComparing(ApiJson.Train::tripId));
         return trains;
@@ -109,35 +118,84 @@ public class ApiResponses {
         return tripId + " " + startDate;
     }
 
-    private static ApiJson.Train toTrainJson(Schedule schedule, LivePosition position, LiveTrip liveTrip) {
+    private static ApiJson.Train toTrainJson(Schedule schedule, LivePosition position, MatchedTrain matchedTrain) {
         String stationId = schedule.stationIdOf(position.stopId());
         Direction direction = Direction.ofPlatform(position.stopId());
         String directionLabel = schedule.directionLabel(stationId, direction).orElse(null);
+        ApiJson.PreviousStop previousStop = null;
         ApiJson.NextStop nextStop = null;
         String headsign = null;
-        if (liveTrip != null) {
-            nextStop = nextStop(schedule, position, liveTrip);
+        if (matchedTrain != null) {
+            LiveTrip liveTrip = matchedTrain.liveTrip();
+            List<StopTime> timetable = timetableOf(schedule, matchedTrain);
+            Optional<LiveStopTime> upcomingStop = nextLiveStop(position, liveTrip);
+            if (upcomingStop.isPresent()) {
+                nextStop = toNextStopJson(schedule, upcomingStop.get(), timetable, liveTrip.startDate());
+                previousStop = previousStop(schedule, upcomingStop.get().stopId(), timetable, liveTrip.startDate());
+            }
             headsign = lastStopName(schedule, liveTrip);
         }
         return new ApiJson.Train(position.tripId(), position.routeId(), direction, directionLabel, headsign,
                 position.assigned(), position.status(), position.stopId(), stationName(schedule, stationId),
-                schedule.complexIdOf(stationId), position.positionTime(), position.seenInFeedAt(), nextStop);
+                schedule.complexIdOf(stationId), position.positionTime(), position.seenInFeedAt(),
+                previousStop, nextStop);
+    }
+
+    /** The scheduled stops of the train's matched trip, or an empty list when it has no match. */
+    private static List<StopTime> timetableOf(Schedule schedule, MatchedTrain matchedTrain) {
+        Optional<TripMatch> match = matchedTrain.match();
+        if (match.isEmpty()) {
+            return List.of();
+        }
+        return schedule.stopTimesForTrip(match.get().scheduledTrip().tripId());
     }
 
     // A train stopped at a station still lists that station first (with its departure time), so skip it.
-    private static ApiJson.NextStop nextStop(Schedule schedule, LivePosition position, LiveTrip liveTrip) {
+    private static Optional<LiveStopTime> nextLiveStop(LivePosition position, LiveTrip liveTrip) {
         for (LiveStopTime upcomingStop : liveTrip.upcomingStops()) {
             boolean isStopItIsAt = position.status() == TrainStatus.STOPPED_AT
                     && upcomingStop.stopId().equals(position.stopId());
-            if (isStopItIsAt) {
-                continue;
+            if (!isStopItIsAt) {
+                return Optional.of(upcomingStop);
             }
-            Instant time = upcomingStop.bestTime();
-            String stationId = schedule.stationIdOf(upcomingStop.stopId());
-            return new ApiJson.NextStop(upcomingStop.stopId(), stationName(schedule, stationId),
-                    schedule.complexIdOf(stationId), time);
         }
-        return null;
+        return Optional.empty();
+    }
+
+    private static ApiJson.NextStop toNextStopJson(Schedule schedule, LiveStopTime upcomingStop,
+                                                   List<StopTime> timetable, LocalDate serviceDate) {
+        String stationId = schedule.stationIdOf(upcomingStop.stopId());
+        Instant scheduledArrival = null;
+        int index = indexOfStop(timetable, upcomingStop.stopId());
+        if (index >= 0) {
+            scheduledArrival = ServiceTime.toInstant(serviceDate, timetable.get(index).arrivalSecondsAfterMidnight());
+        }
+        return new ApiJson.NextStop(upcomingStop.stopId(), stationName(schedule, stationId),
+                schedule.complexIdOf(stationId), upcomingStop.bestTime(), scheduledArrival);
+    }
+
+    /** The timetable stop just before nextStopId, or null if the timetable doesn't reach nextStopId from somewhere. */
+    private static ApiJson.PreviousStop previousStop(Schedule schedule, String nextStopId,
+                                                     List<StopTime> timetable, LocalDate serviceDate) {
+        int index = indexOfStop(timetable, nextStopId);
+        if (index < 1) {
+            return null;
+        }
+        StopTime previous = timetable.get(index - 1);
+        String stationId = schedule.stationIdOf(previous.stopId());
+        Instant scheduledDeparture = ServiceTime.toInstant(serviceDate, previous.departureSecondsAfterMidnight());
+        return new ApiJson.PreviousStop(previous.stopId(), stationName(schedule, stationId),
+                schedule.complexIdOf(stationId), scheduledDeparture);
+    }
+
+    /** Where the stop is in the timetable, or -1 if the timetable doesn't stop there. */
+    private static int indexOfStop(List<StopTime> timetable, String stopId) {
+        for (int i = 0; i < timetable.size(); i++) {
+            if (timetable.get(i).stopId().equals(stopId)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static String lastStopName(Schedule schedule, LiveTrip liveTrip) {

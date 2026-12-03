@@ -13,6 +13,7 @@ import io.github.ajetli.subway.realtime.LivePosition;
 import io.github.ajetli.subway.realtime.LiveStopTime;
 import io.github.ajetli.subway.realtime.LiveTrip;
 import io.github.ajetli.subway.realtime.TrainStatus;
+import io.github.ajetli.subway.realtime.TripMatcher;
 import io.github.ajetli.subway.schedule.Direction;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.ScheduleParser;
@@ -97,7 +98,7 @@ class ApiResponsesTest {
                 new LiveStopTime("101S", null, NOON.plusSeconds(30)),
                 new LiveStopTime("103S", NOON.plusSeconds(150), NOON.plusSeconds(150))));
 
-        List<ApiJson.Train> trains = ApiResponses.trains(schedule, List.of(atVanCortlandt), List.of(itsPredictions));
+        List<ApiJson.Train> trains = ApiResponses.trains(schedule, new TripMatcher(schedule), List.of(atVanCortlandt), List.of(itsPredictions));
 
         ApiJson.Train train = trains.get(0);
         assertEquals(Direction.SOUTH, train.direction());
@@ -110,11 +111,63 @@ class ApiResponsesTest {
     }
 
     @Test
+    void aMovingTrainCarriesTheTimetableTimesOfTheStopsItIsBetween() throws Exception {
+        Schedule withMatchableTrip = scheduleWithMatchableTrip();
+        LivePosition leftVanCortlandt = new LivePosition("143900_1..S03R", "1", MONDAY, "103S",
+                TrainStatus.IN_TRANSIT_TO, NOON, NOON, true);
+        Instant predictedArrival = Instant.parse("2026-11-24T05:02:10Z");
+        LiveTrip itsPredictions = new LiveTrip("143900_1..S03R", "1", MONDAY, true, List.of(
+                new LiveStopTime("103S", predictedArrival, predictedArrival)));
+
+        List<ApiJson.Train> trains = ApiResponses.trains(withMatchableTrip, new TripMatcher(withMatchableTrip),
+                List.of(leftVanCortlandt), List.of(itsPredictions));
+
+        // The timetable says 101S at 23:59:00 Monday, then 103S at 24:01:30, which is 00:01:30 Tuesday.
+        ApiJson.Train train = trains.get(0);
+        assertEquals("101S", train.previousStop().stopId());
+        assertEquals("Van Cortlandt Park-242 St", train.previousStop().stationName());
+        assertEquals(Instant.parse("2026-11-24T04:59:00Z"), train.previousStop().scheduledDeparture());
+        assertEquals("103S", train.nextStop().stopId());
+        assertEquals(predictedArrival, train.nextStop().time());
+        assertEquals(Instant.parse("2026-11-24T05:01:30Z"), train.nextStop().scheduledArrival());
+    }
+
+    // The shared test trip's ID can't match a live ID, so add one shaped like MTA's: live "143900_1..S03R".
+    private Schedule scheduleWithMatchableTrip() throws Exception {
+        Map<String, String> files = TestScheduleZip.validFiles();
+        files.put("trips.txt", files.get("trips.txt") + """
+                1,AFA-Weekday-00_143900_1..S03R,Weekday,South Ferry,1,1..S03R
+                """);
+        files.put("stop_times.txt", files.get("stop_times.txt") + """
+                AFA-Weekday-00_143900_1..S03R,101S,23:59:00,23:59:00,1
+                AFA-Weekday-00_143900_1..S03R,103S,24:01:30,24:01:30,2
+                """);
+        Path zip = TestScheduleZip.write(tempFolder.resolve("matchable.zip"), files);
+        return ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+    }
+
+    @Test
+    void aTrainWithNoTimetableMatchHasNoPreviousStopOrScheduledArrival() {
+        LivePosition unknownTrain = new LivePosition("999999_1..S03R", "1", MONDAY, "103S",
+                TrainStatus.IN_TRANSIT_TO, NOON, NOON, true);
+        LiveTrip itsPredictions = new LiveTrip("999999_1..S03R", "1", MONDAY, true, List.of(
+                new LiveStopTime("103S", NOON, NOON)));
+
+        List<ApiJson.Train> trains = ApiResponses.trains(schedule, new TripMatcher(schedule),
+                List.of(unknownTrain), List.of(itsPredictions));
+
+        ApiJson.Train train = trains.get(0);
+        assertNull(train.previousStop());
+        assertEquals("103S", train.nextStop().stopId());
+        assertNull(train.nextStop().scheduledArrival());
+    }
+
+    @Test
     void aTrainNoFeedListsAnymoreStillShowsWithNoNextStop() {
         LivePosition lastSeen = new LivePosition("143900_1..S03R", "1", MONDAY, "103S",
                 TrainStatus.IN_TRANSIT_TO, NOON, NOON, true);
 
-        List<ApiJson.Train> trains = ApiResponses.trains(schedule, List.of(lastSeen), List.of());
+        List<ApiJson.Train> trains = ApiResponses.trains(schedule, new TripMatcher(schedule), List.of(lastSeen), List.of());
 
         assertEquals(1, trains.size());
         assertNull(trains.get(0).nextStop());

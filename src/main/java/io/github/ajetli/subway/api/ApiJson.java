@@ -61,7 +61,10 @@ public final class ApiJson {
 
     /**
      * GET /api/trains: where one live train was last seen. MTA sends no GPS, only a stop and a status.
-     * directionLabel, headsign, and nextStop can be null.
+     * directionLabel, headsign, previousStop, and nextStop can be null.
+     *
+     * The frontend can estimate how far a moving train is between previousStop and nextStop:
+     * progress = 1 - (nextStop.time - now) / (nextStop.scheduledArrival - previousStop.scheduledDeparture).
      */
     public record Train(
             String tripId,
@@ -76,14 +79,24 @@ public final class ApiJson {
             String complexId,
             Instant positionTime,
             Instant seenInFeedAt,
+            PreviousStop previousStop,
             NextStop nextStop) {
     }
 
     /**
-     * The stop a train reaches next and MTA's predicted time there.
-     * A train's nextStop is null when the feed has no prediction, and time can be null.
+     * The stop before nextStop on the train's timetable, and when the timetable says it leaves there.
+     * A train stopped at a station has that station as its previousStop. Null when the train has no
+     * timetable match, or its timetable doesn't stop at nextStop (a rerouted train).
      */
-    public record NextStop(String stopId, String stationName, String complexId, Instant time) {
+    public record PreviousStop(String stopId, String stationName, String complexId, Instant scheduledDeparture) {
+    }
+
+    /**
+     * The stop a train reaches next, MTA's predicted time there, and the timetable's time there.
+     * A train's nextStop is null when the feed has no prediction. time can be null.
+     * scheduledArrival is null when the train has no timetable match or its timetable skips this stop.
+     */
+    public record NextStop(String stopId, String stationName, String complexId, Instant time, Instant scheduledArrival) {
     }
 
     /** GET /api/status: how fresh our live data is. MTA's terms require warning users when it lags over a minute. */

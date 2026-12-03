@@ -26,16 +26,16 @@ import java.util.Set;
  * Lists the trains due at a station, with live times laid over the schedule.
  * A live train replaces its scheduled trip. Scheduled trips with no live train show their timetable time.
  * Live trains with no schedule match show with their live time only. A train isn't listed where it ends.
- * Build a new board whenever the schedule changes, because its TripMatcher is built from one schedule.
+ * Build a new board whenever the schedule changes, with a TripMatcher built from that same schedule.
  */
 public class ArrivalBoard {
 
     private final Schedule schedule;
     private final TripMatcher tripMatcher;
 
-    public ArrivalBoard(Schedule schedule) {
+    public ArrivalBoard(Schedule schedule, TripMatcher tripMatcher) {
         this.schedule = schedule;
-        this.tripMatcher = new TripMatcher(schedule);
+        this.tripMatcher = tripMatcher;
     }
 
     public Schedule schedule() {

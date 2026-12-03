@@ -6,6 +6,7 @@ import io.github.ajetli.subway.arrivals.Arrival;
 import io.github.ajetli.subway.arrivals.ArrivalBoard;
 import io.github.ajetli.subway.realtime.LiveFeedUpdater;
 import io.github.ajetli.subway.realtime.LivePosition;
+import io.github.ajetli.subway.realtime.TripMatcher;
 import io.github.ajetli.subway.realtime.LivePositionStore;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.StationComplex;
@@ -47,7 +48,8 @@ public class ApiServer {
     private final LivePositionStore positionStore;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
-    // Rebuilt only when the schedule changes, because building its TripMatcher reads every trip.
+    // Both rebuilt only when the schedule changes, because building a TripMatcher reads every trip.
+    private TripMatcher tripMatcher;
     private ArrivalBoard arrivalBoard;
 
     /**
@@ -153,7 +155,9 @@ public class ApiServer {
 
     private void sendTrains(HttpExchange exchange) throws Exception {
         List<LivePosition> positions = savedOrLivePositions();
-        List<ApiJson.Train> trains = ApiResponses.trains(currentSchedule.get(), positions, liveFeedUpdater.allLiveTrips());
+        Schedule schedule = currentSchedule.get();
+        List<ApiJson.Train> trains = ApiResponses.trains(schedule, matcherFor(schedule), positions,
+                liveFeedUpdater.allLiveTrips());
         sendJson(exchange, 200, trains);
     }
 
@@ -168,10 +172,18 @@ public class ApiServer {
         }
     }
 
+    // Only one request rebuilds the matcher when the schedule changes.
+    private synchronized TripMatcher matcherFor(Schedule schedule) {
+        if (tripMatcher == null || tripMatcher.schedule() != schedule) {
+            tripMatcher = new TripMatcher(schedule);
+        }
+        return tripMatcher;
+    }
+
     // Only one request rebuilds the board when the schedule changes.
     private synchronized ArrivalBoard boardFor(Schedule schedule) {
         if (arrivalBoard == null || arrivalBoard.schedule() != schedule) {
-            arrivalBoard = new ArrivalBoard(schedule);
+            arrivalBoard = new ArrivalBoard(schedule, matcherFor(schedule));
         }
         return arrivalBoard;
     }

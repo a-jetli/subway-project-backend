@@ -46,5 +46,5 @@ The database tests need the Postgres from `docker compose up -d`. Without it the
 | `GET /api/stations` | every station complex |
 | `GET /api/stations/{complexId}/arrivals` | trains due at one complex in the next hour, live times over scheduled |
 | `GET /api/routes` | every line, with its colors |
-| `GET /api/trains` | where every live train was last seen |
+| `GET /api/trains` | where every live train was last seen, with the timetable times around its next stop |
 | `GET /api/status` | how old each live feed is |
