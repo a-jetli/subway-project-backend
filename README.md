@@ -48,8 +48,3 @@ The database tests need the Postgres from `docker compose up -d`. Without it the
 | `GET /api/routes` | every line, with its colors |
 | `GET /api/trains` | where every live train was last seen |
 | `GET /api/status` | how old each live feed is |
-
-## Read more
-
-- [Quirks, in plain English](docs/quirks.md): one bullet per surprising behavior and why it exists.
-- [How route planning and train matching work](docs/how-routing-and-matching-work.md): the full detail, with debugging steps.
