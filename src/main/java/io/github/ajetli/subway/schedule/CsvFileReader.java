@@ -4,6 +4,8 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -12,24 +14,45 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Reads one GTFS file (such as stops.txt) out of the schedule zip, one row at a time.
- * It reads row by row instead of loading the whole file because stop_times.txt is over 2 million lines.
+ * Reads one CSV file one row at a time: a GTFS file (such as stops.txt) inside the schedule zip,
+ * or MTA's stations file on disk. It reads row by row because stop_times.txt is over 2 million lines.
  */
-class GtfsCsvReader implements AutoCloseable {
+class CsvFileReader implements AutoCloseable {
 
     private final String fileName;
     private final BufferedReader lines;
     private final Map<String, Integer> columnIndexes;
     private int lineNumber;
 
-    GtfsCsvReader(ZipFile zip, String fileName) throws IOException {
+    CsvFileReader(ZipFile zip, String fileName) throws IOException {
+        this(fileName, openZipEntry(zip, fileName));
+    }
+
+    CsvFileReader(Path csvFile) throws IOException {
+        this(csvFile.getFileName().toString(), Files.newBufferedReader(csvFile, StandardCharsets.UTF_8));
+    }
+
+    CsvFileReader(String fileName, BufferedReader lines) throws IOException {
+        this.fileName = fileName;
+        this.lines = lines;
+        try {
+            this.columnIndexes = readHeader();
+        } catch (IOException | RuntimeException e) {
+            try {
+                lines.close();
+            } catch (IOException closeError) {
+                e.addSuppressed(closeError);
+            }
+            throw e;
+        }
+    }
+
+    private static BufferedReader openZipEntry(ZipFile zip, String fileName) throws IOException {
         ZipEntry entry = zip.getEntry(fileName);
         if (entry == null) {
             throw new MalformedScheduleException("The schedule zip has no " + fileName);
         }
-        this.fileName = fileName;
-        this.lines = new BufferedReader(new InputStreamReader(zip.getInputStream(entry), StandardCharsets.UTF_8));
-        this.columnIndexes = readHeader();
+        return new BufferedReader(new InputStreamReader(zip.getInputStream(entry), StandardCharsets.UTF_8));
     }
 
     /** Returns the next row, or null at the end of the file, the same way BufferedReader.readLine does. */

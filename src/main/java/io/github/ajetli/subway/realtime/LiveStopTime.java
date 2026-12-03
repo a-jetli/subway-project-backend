@@ -8,4 +8,12 @@ import java.time.Instant;
  * or the departure at its last.
  */
 public record LiveStopTime(String stopId, Instant arrivalTime, Instant departureTime) {
+
+    /** The arrival, or the departure when there's no arrival (a train's first stop). Null if the feed gives neither. */
+    public Instant bestTime() {
+        if (arrivalTime != null) {
+            return arrivalTime;
+        }
+        return departureTime;
+    }
 }

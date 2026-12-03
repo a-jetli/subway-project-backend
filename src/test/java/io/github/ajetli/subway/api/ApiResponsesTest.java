@@ -1,0 +1,150 @@
+package io.github.ajetli.subway.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.ajetli.subway.arrivals.Arrival;
+import io.github.ajetli.subway.arrivals.TimeSource;
+import io.github.ajetli.subway.realtime.LiveFeed;
+import io.github.ajetli.subway.realtime.LiveFeedSnapshot;
+import io.github.ajetli.subway.realtime.LivePosition;
+import io.github.ajetli.subway.realtime.LiveStopTime;
+import io.github.ajetli.subway.realtime.LiveTrip;
+import io.github.ajetli.subway.realtime.TrainStatus;
+import io.github.ajetli.subway.schedule.Direction;
+import io.github.ajetli.subway.schedule.Schedule;
+import io.github.ajetli.subway.schedule.ScheduleParser;
+import io.github.ajetli.subway.schedule.TestScheduleZip;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.json.JsonMapper;
+
+class ApiResponsesTest {
+
+    private static final LocalDate MONDAY = LocalDate.of(2026, 11, 23);
+    private static final Instant NOON = Instant.parse("2026-11-23T17:00:00Z");
+
+    @TempDir
+    Path tempFolder;
+
+    private Schedule schedule;
+
+    @BeforeEach
+    void parseSchedule() throws Exception {
+        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), TestScheduleZip.validFiles());
+        schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+    }
+
+    @Test
+    void listsEachComplexWithItsStationsLinesAndSignLabels() {
+        List<ApiJson.Complex> complexes = ApiResponses.stations(schedule);
+
+        assertEquals(2, complexes.size());
+        ApiJson.Complex twoThirtyEighth = complexes.get(0);
+        assertEquals("294", twoThirtyEighth.complexId());
+        assertEquals("238 St", twoThirtyEighth.name());
+        assertEquals(Set.of("1"), twoThirtyEighth.routeIds());
+        ApiJson.Station station = twoThirtyEighth.stations().get(0);
+        assertEquals("103", station.stationId());
+        assertEquals("Van Cortlandt", station.northLabel());
+        assertEquals("Manhattan", station.southLabel());
+    }
+
+    @Test
+    void routesKeepTheirJsonFieldNamesAndValues() {
+        JsonMapper mapper = JsonMapper.builder().build();
+        String json = mapper.writeValueAsString(ApiResponses.routes(schedule));
+
+        assertEquals("""
+                [{"routeId":"1","shortName":"1","longName":"Broadway - 7 Avenue Local","color":"D82233","textColor":"FFFFFF"}]""", json);
+    }
+
+    @Test
+    void arrivalsKeepTheirJsonFieldNamesAndValues() {
+        Arrival liveArrival = new Arrival("1", Direction.SOUTH, "Manhattan", "South Ferry", "101S",
+                NOON, TimeSource.LIVE, "live-trip", 120L);
+        Arrival scheduledArrival = new Arrival("1", Direction.SOUTH, null, "South Ferry", "101S",
+                NOON, TimeSource.SCHEDULED, "scheduled-trip", null);
+        ApiJson.Arrivals response = new ApiJson.Arrivals("293", "Van Cortlandt Park-242 St", NOON,
+                NOON.plusSeconds(3600), ApiResponses.arrivals(List.of(liveArrival, scheduledArrival)));
+        JsonMapper mapper = JsonMapper.builder().build();
+        String json = mapper.writeValueAsString(response);
+
+        String expected = """
+                {"complexId":"293","name":"Van Cortlandt Park-242 St",\
+                "from":"2026-11-23T17:00:00Z","until":"2026-11-23T18:00:00Z","arrivals":[\
+                {"routeId":"1","direction":"SOUTH","directionLabel":"Manhattan","headsign":"South Ferry",\
+                "platformId":"101S","time":"2026-11-23T17:00:00Z","source":"LIVE","tripId":"live-trip","delaySeconds":120},\
+                {"routeId":"1","direction":"SOUTH","directionLabel":null,"headsign":"South Ferry",\
+                "platformId":"101S","time":"2026-11-23T17:00:00Z","source":"SCHEDULED","tripId":"scheduled-trip","delaySeconds":null}]}""";
+        assertEquals(expected, json);
+    }
+
+    @Test
+    void aTrainStoppedAtAStationShowsTheFollowingStopAsNext() {
+        LivePosition atVanCortlandt = new LivePosition("143900_1..S03R", "1", MONDAY, "101S",
+                TrainStatus.STOPPED_AT, NOON, NOON, true);
+        LiveTrip itsPredictions = new LiveTrip("143900_1..S03R", "1", MONDAY, true, List.of(
+                new LiveStopTime("101S", null, NOON.plusSeconds(30)),
+                new LiveStopTime("103S", NOON.plusSeconds(150), NOON.plusSeconds(150))));
+
+        List<ApiJson.Train> trains = ApiResponses.trains(schedule, List.of(atVanCortlandt), List.of(itsPredictions));
+
+        ApiJson.Train train = trains.get(0);
+        assertEquals(Direction.SOUTH, train.direction());
+        assertEquals("Manhattan", train.directionLabel());
+        assertEquals("Van Cortlandt Park-242 St", train.stationName());
+        assertEquals("293", train.complexId());
+        assertEquals("238 St", train.headsign());
+        assertEquals("103S", train.nextStop().stopId());
+        assertEquals(NOON.plusSeconds(150), train.nextStop().time());
+    }
+
+    @Test
+    void aTrainNoFeedListsAnymoreStillShowsWithNoNextStop() {
+        LivePosition lastSeen = new LivePosition("143900_1..S03R", "1", MONDAY, "103S",
+                TrainStatus.IN_TRANSIT_TO, NOON, NOON, true);
+
+        List<ApiJson.Train> trains = ApiResponses.trains(schedule, List.of(lastSeen), List.of());
+
+        assertEquals(1, trains.size());
+        assertNull(trains.get(0).nextStop());
+        assertNull(trains.get(0).headsign());
+    }
+
+    @Test
+    void flagsFeedsOverAMinuteOldOrMissingAsStale() {
+        LiveFeedSnapshot fresh = new LiveFeedSnapshot(LiveFeed.G, NOON.minusSeconds(20), List.of(), List.of());
+        LiveFeedSnapshot old = new LiveFeedSnapshot(LiveFeed.L, NOON.minusSeconds(90), List.of(), List.of());
+
+        ApiJson.Status status = ApiResponses.status(Map.of(LiveFeed.G, fresh, LiveFeed.L, old), NOON);
+
+        ApiJson.FeedStatus g = findFeed(status, "G");
+        ApiJson.FeedStatus l = findFeed(status, "L");
+        ApiJson.FeedStatus ace = findFeed(status, "ACE");
+        assertFalse(g.stale());
+        assertEquals(20L, g.ageSeconds());
+        assertTrue(l.stale());
+        assertTrue(ace.stale());
+        assertNull(ace.feedTimestamp());
+        assertTrue(status.dataMayBeStale());
+    }
+
+    private static ApiJson.FeedStatus findFeed(ApiJson.Status status, String feedName) {
+        for (ApiJson.FeedStatus feed : status.feeds()) {
+            if (feed.feed().equals(feedName)) {
+                return feed;
+            }
+        }
+        throw new AssertionError("No feed " + feedName);
+    }
+}

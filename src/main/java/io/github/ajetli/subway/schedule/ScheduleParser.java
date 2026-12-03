@@ -7,7 +7,6 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -15,13 +14,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipFile;
 
-/** Reads a GTFS schedule zip into a Schedule. Throws if any file is missing or a row breaks the rules. */
+/**
+ * Reads a GTFS schedule zip, plus MTA's stations file, into a Schedule.
+ * Throws if any file is missing or a row breaks the rules.
+ */
 public class ScheduleParser {
 
     private ScheduleParser() {
     }
 
-    public static Schedule parse(Path zipPath) throws IOException {
+    public static Schedule parse(Path zipPath, Path stationsFile) throws IOException {
         try (ZipFile zip = new ZipFile(zipPath.toFile())) {
             Map<String, Stop> stopsById = readStops(zip);
             Map<String, Route> routesById = readRoutes(zip);
@@ -30,18 +32,19 @@ public class ScheduleParser {
             Map<String, ServiceCalendar> calendarsByServiceId = readCalendars(zip);
             List<ServiceChange> serviceChanges = readServiceChanges(zip);
             List<Transfer> transfers = readTransfers(zip, stopsById);
+            Map<String, StationDetails> detailsByStationId = readStationDetails(stationsFile, stopsById);
 
             if (tripsById.isEmpty() || stopTimesByTripId.isEmpty()) {
                 throw new MalformedScheduleException("The schedule has no trips");
             }
             return new Schedule(stopsById, routesById, tripsById, stopTimesByTripId,
-                    calendarsByServiceId, serviceChanges, transfers);
+                    calendarsByServiceId, serviceChanges, transfers, detailsByStationId);
         }
     }
 
     private static Map<String, Stop> readStops(ZipFile zip) throws IOException {
         Map<String, Stop> stopsById = new HashMap<>();
-        try (GtfsCsvReader reader = new GtfsCsvReader(zip, "stops.txt")) {
+        try (CsvFileReader reader = new CsvFileReader(zip, "stops.txt")) {
             CsvRow row = reader.readRow();
             while (row != null) {
                 String parentStationId = row.get("parent_station");
@@ -63,7 +66,7 @@ public class ScheduleParser {
 
     private static Map<String, Route> readRoutes(ZipFile zip) throws IOException {
         Map<String, Route> routesById = new HashMap<>();
-        try (GtfsCsvReader reader = new GtfsCsvReader(zip, "routes.txt")) {
+        try (CsvFileReader reader = new CsvFileReader(zip, "routes.txt")) {
             CsvRow row = reader.readRow();
             while (row != null) {
                 Route route = new Route(
@@ -81,7 +84,7 @@ public class ScheduleParser {
 
     private static Map<String, Trip> readTrips(ZipFile zip, Map<String, Route> routesById) throws IOException {
         Map<String, Trip> tripsById = new HashMap<>();
-        try (GtfsCsvReader reader = new GtfsCsvReader(zip, "trips.txt")) {
+        try (CsvFileReader reader = new CsvFileReader(zip, "trips.txt")) {
             CsvRow row = reader.readRow();
             while (row != null) {
                 String routeId = row.get("route_id");
@@ -104,7 +107,7 @@ public class ScheduleParser {
     private static Map<String, List<StopTime>> readStopTimes(
             ZipFile zip, Map<String, Trip> tripsById, Map<String, Stop> stopsById) throws IOException {
         Map<String, List<StopTime>> stopTimesByTripId = new HashMap<>();
-        try (GtfsCsvReader reader = new GtfsCsvReader(zip, "stop_times.txt")) {
+        try (CsvFileReader reader = new CsvFileReader(zip, "stop_times.txt")) {
             CsvRow row = reader.readRow();
             while (row != null) {
                 Trip trip = tripsById.get(row.get("trip_id"));
@@ -112,9 +115,10 @@ public class ScheduleParser {
                 if (trip == null || stop == null) {
                     throw new MalformedScheduleException(row.location() + ": unknown trip_id or stop_id");
                 }
-                // Reusing the Stop's own ID string instead of the one just read saves one copy per row,
-                // which adds up over 2 million rows.
+                // Reusing the Trip's and Stop's own ID strings instead of the ones just read saves two copies
+                // per row, which adds up over 2 million rows.
                 StopTime stopTime = new StopTime(
+                        trip.tripId(),
                         stop.stopId(),
                         row.getInt("stop_sequence"),
                         parseSecondsAfterMidnight(row, "arrival_time"),
@@ -128,20 +132,12 @@ public class ScheduleParser {
                 row = reader.readRow();
             }
         }
-        sortEachTripByStopSequence(stopTimesByTripId);
         return stopTimesByTripId;
-    }
-
-    // GTFS doesn't promise stop_times.txt is in order, so each trip's list is sorted once here.
-    private static void sortEachTripByStopSequence(Map<String, List<StopTime>> stopTimesByTripId) {
-        for (List<StopTime> stopTimes : stopTimesByTripId.values()) {
-            stopTimes.sort(Comparator.comparingInt(StopTime::stopSequence));
-        }
     }
 
     private static Map<String, ServiceCalendar> readCalendars(ZipFile zip) throws IOException {
         Map<String, ServiceCalendar> calendarsByServiceId = new HashMap<>();
-        try (GtfsCsvReader reader = new GtfsCsvReader(zip, "calendar.txt")) {
+        try (CsvFileReader reader = new CsvFileReader(zip, "calendar.txt")) {
             CsvRow row = reader.readRow();
             while (row != null) {
                 ServiceCalendar calendar = new ServiceCalendar(
@@ -170,7 +166,7 @@ public class ScheduleParser {
 
     private static List<ServiceChange> readServiceChanges(ZipFile zip) throws IOException {
         List<ServiceChange> serviceChanges = new ArrayList<>();
-        try (GtfsCsvReader reader = new GtfsCsvReader(zip, "calendar_dates.txt")) {
+        try (CsvFileReader reader = new CsvFileReader(zip, "calendar_dates.txt")) {
             CsvRow row = reader.readRow();
             while (row != null) {
                 ServiceChange change = new ServiceChange(
@@ -186,7 +182,7 @@ public class ScheduleParser {
 
     private static List<Transfer> readTransfers(ZipFile zip, Map<String, Stop> stopsById) throws IOException {
         List<Transfer> transfers = new ArrayList<>();
-        try (GtfsCsvReader reader = new GtfsCsvReader(zip, "transfers.txt")) {
+        try (CsvFileReader reader = new CsvFileReader(zip, "transfers.txt")) {
             CsvRow row = reader.readRow();
             while (row != null) {
                 String fromStopId = row.get("from_stop_id");
@@ -194,17 +190,49 @@ public class ScheduleParser {
                 if (!stopsById.containsKey(fromStopId) || !stopsById.containsKey(toStopId)) {
                     throw new MalformedScheduleException(row.location() + ": unknown stop in transfer");
                 }
-                transfers.add(new Transfer(fromStopId, toStopId, row.getInt("min_transfer_time")));
+                int minTransferTime = row.getInt("min_transfer_time");
+                if (minTransferTime < 0) {
+                    throw new MalformedScheduleException(
+                            row.location() + ": min_transfer_time is negative: " + minTransferTime);
+                }
+                transfers.add(new Transfer(fromStopId, toStopId, minTransferTime));
                 row = reader.readRow();
             }
         }
         return transfers;
     }
 
+    /**
+     * Reads MTA's stations file (the "MTA Subway Stations" dataset on data.ny.gov). It comes from a
+     * different MTA team than the schedule, so a row for a station the schedule doesn't have is skipped
+     * instead of failing the whole schedule.
+     */
+    private static Map<String, StationDetails> readStationDetails(Path stationsFile, Map<String, Stop> stopsById)
+            throws IOException {
+        Map<String, StationDetails> detailsByStationId = new HashMap<>();
+        try (CsvFileReader reader = new CsvFileReader(stationsFile)) {
+            CsvRow row = reader.readRow();
+            while (row != null) {
+                String stationId = row.get("GTFS Stop ID");
+                Stop station = stopsById.get(stationId);
+                if (station != null && station.isStation()) {
+                    StationDetails details = new StationDetails(
+                            station.stopId(),
+                            row.get("Complex ID"),
+                            row.get("North Direction Label"),
+                            row.get("South Direction Label"));
+                    detailsByStationId.put(details.stationId(), details);
+                }
+                row = reader.readRow();
+            }
+        }
+        return detailsByStationId;
+    }
+
     /** Turns a GTFS time like "25:30:00" into seconds: 25 * 3600 + 30 * 60 + 0. */
     private static int parseSecondsAfterMidnight(CsvRow row, String columnName) throws MalformedScheduleException {
         String time = row.get(columnName);
-        String[] parts = time.split(":");
+        String[] parts = time.split(":", -1);
         if (parts.length != 3) {
             throw new MalformedScheduleException(row.location() + ": " + columnName + " is not HH:MM:SS: " + time);
         }
@@ -212,6 +240,9 @@ public class ScheduleParser {
             int hours = Integer.parseInt(parts[0]);
             int minutes = Integer.parseInt(parts[1]);
             int seconds = Integer.parseInt(parts[2]);
+            if (hours < 0 || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59) {
+                throw new MalformedScheduleException(row.location() + ": " + columnName + " is not a valid time: " + time);
+            }
             return hours * 3600 + minutes * 60 + seconds;
         } catch (NumberFormatException e) {
             throw new MalformedScheduleException(row.location() + ": " + columnName + " is not HH:MM:SS: " + time);

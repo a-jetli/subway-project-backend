@@ -1,0 +1,182 @@
+package io.github.ajetli.subway.api;
+
+import io.github.ajetli.subway.arrivals.Arrival;
+import io.github.ajetli.subway.realtime.LiveFeed;
+import io.github.ajetli.subway.realtime.LiveFeedSnapshot;
+import io.github.ajetli.subway.realtime.LivePosition;
+import io.github.ajetli.subway.realtime.LiveStopTime;
+import io.github.ajetli.subway.realtime.LiveTrip;
+import io.github.ajetli.subway.realtime.TrainStatus;
+import io.github.ajetli.subway.schedule.Direction;
+import io.github.ajetli.subway.schedule.Route;
+import io.github.ajetli.subway.schedule.Schedule;
+import io.github.ajetli.subway.schedule.StationComplex;
+import io.github.ajetli.subway.schedule.StationDetails;
+import io.github.ajetli.subway.schedule.Stop;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+
+/** Builds the API's JSON shapes from the schedule and live data. No HTTP here, so each piece is easy to test. */
+public class ApiResponses {
+
+    /** MTA's terms: tell users the data may not be real time if it lags MTA by more than a minute. */
+    static final Duration STALE_AFTER = Duration.ofMinutes(1);
+
+    private ApiResponses() {
+    }
+
+    public static List<ApiJson.Complex> stations(Schedule schedule) {
+        List<ApiJson.Complex> complexes = new ArrayList<>();
+        for (StationComplex complex : schedule.complexes()) {
+            complexes.add(toComplexJson(schedule, complex));
+        }
+        complexes.sort(Comparator.comparing(ApiJson.Complex::name));
+        return complexes;
+    }
+
+    private static ApiJson.Complex toComplexJson(Schedule schedule, StationComplex complex) {
+        List<ApiJson.Station> stations = new ArrayList<>();
+        Set<String> complexRouteIds = new TreeSet<>();
+        for (String stationId : complex.stationIds()) {
+            ApiJson.Station station = toStationJson(schedule, stationId);
+            stations.add(station);
+            complexRouteIds.addAll(station.routeIds());
+        }
+        return new ApiJson.Complex(complex.complexId(), complex.name(),
+                complex.latitude(), complex.longitude(), complexRouteIds, stations);
+    }
+
+    private static ApiJson.Station toStationJson(Schedule schedule, String stationId) {
+        Stop station = schedule.findStop(stationId).orElseThrow();
+        Optional<StationDetails> details = schedule.findStationDetails(stationId);
+        String northLabel = null;
+        String southLabel = null;
+        if (details.isPresent()) {
+            northLabel = details.get().northLabel();
+            southLabel = details.get().southLabel();
+        }
+        return new ApiJson.Station(stationId, station.name(), station.latitude(), station.longitude(),
+                schedule.routeIdsAt(stationId), northLabel, southLabel);
+    }
+
+    public static List<ApiJson.Route> routes(Schedule schedule) {
+        List<ApiJson.Route> routes = new ArrayList<>();
+        for (Route route : schedule.routes()) {
+            routes.add(new ApiJson.Route(route.routeId(), route.shortName(), route.longName(),
+                    route.color(), route.textColor()));
+        }
+        routes.sort(Comparator.comparing(ApiJson.Route::routeId));
+        return routes;
+    }
+
+    public static List<ApiJson.Arrival> arrivals(List<Arrival> arrivals) {
+        List<ApiJson.Arrival> response = new ArrayList<>();
+        for (Arrival arrival : arrivals) {
+            response.add(new ApiJson.Arrival(arrival.routeId(), arrival.direction(), arrival.directionLabel(),
+                    arrival.headsign(), arrival.platformId(), arrival.time(), arrival.source(),
+                    arrival.tripId(), arrival.delaySeconds()));
+        }
+        return response;
+    }
+
+    /**
+     * Every train's last known position, joined with its live predictions (from memory) for the next stop
+     * and where it's headed. A train that dropped out of the feeds still shows, with no next stop.
+     */
+    public static List<ApiJson.Train> trains(Schedule schedule, List<LivePosition> positions, List<LiveTrip> liveTrips) {
+        Map<String, LiveTrip> liveTripsByKey = new HashMap<>();
+        for (LiveTrip liveTrip : liveTrips) {
+            liveTripsByKey.put(tripKey(liveTrip.tripId(), liveTrip.startDate().toString()), liveTrip);
+        }
+        List<ApiJson.Train> trains = new ArrayList<>();
+        for (LivePosition position : positions) {
+            LiveTrip liveTrip = liveTripsByKey.get(tripKey(position.tripId(), position.startDate().toString()));
+            trains.add(toTrainJson(schedule, position, liveTrip));
+        }
+        trains.sort(Comparator.comparing(ApiJson.Train::routeId).thenComparing(ApiJson.Train::tripId));
+        return trains;
+    }
+
+    private static String tripKey(String tripId, String startDate) {
+        return tripId + " " + startDate;
+    }
+
+    private static ApiJson.Train toTrainJson(Schedule schedule, LivePosition position, LiveTrip liveTrip) {
+        String stationId = schedule.stationIdOf(position.stopId());
+        Direction direction = Direction.ofPlatform(position.stopId());
+        String directionLabel = schedule.directionLabel(stationId, direction).orElse(null);
+        ApiJson.NextStop nextStop = null;
+        String headsign = null;
+        if (liveTrip != null) {
+            nextStop = nextStop(schedule, position, liveTrip);
+            headsign = lastStopName(schedule, liveTrip);
+        }
+        return new ApiJson.Train(position.tripId(), position.routeId(), direction, directionLabel, headsign,
+                position.assigned(), position.status(), position.stopId(), stationName(schedule, stationId),
+                schedule.complexIdOf(stationId), position.positionTime(), position.seenInFeedAt(), nextStop);
+    }
+
+    // A train stopped at a station still lists that station first (with its departure time), so skip it.
+    private static ApiJson.NextStop nextStop(Schedule schedule, LivePosition position, LiveTrip liveTrip) {
+        for (LiveStopTime upcomingStop : liveTrip.upcomingStops()) {
+            boolean isStopItIsAt = position.status() == TrainStatus.STOPPED_AT
+                    && upcomingStop.stopId().equals(position.stopId());
+            if (isStopItIsAt) {
+                continue;
+            }
+            Instant time = upcomingStop.bestTime();
+            String stationId = schedule.stationIdOf(upcomingStop.stopId());
+            return new ApiJson.NextStop(upcomingStop.stopId(), stationName(schedule, stationId),
+                    schedule.complexIdOf(stationId), time);
+        }
+        return null;
+    }
+
+    private static String lastStopName(Schedule schedule, LiveTrip liveTrip) {
+        List<LiveStopTime> upcomingStops = liveTrip.upcomingStops();
+        if (upcomingStops.isEmpty()) {
+            return null;
+        }
+        String lastStopId = upcomingStops.get(upcomingStops.size() - 1).stopId();
+        return stationName(schedule, schedule.stationIdOf(lastStopId));
+    }
+
+    private static String stationName(Schedule schedule, String stationId) {
+        Optional<Stop> station = schedule.findStop(stationId);
+        if (station.isEmpty()) {
+            return stationId;
+        }
+        return station.get().name();
+    }
+
+    /** latestSnapshots holds the newest good copy of each feed; a feed with none is missing from the map. */
+    public static ApiJson.Status status(Map<LiveFeed, LiveFeedSnapshot> latestSnapshots, Instant now) {
+        List<ApiJson.FeedStatus> feeds = new ArrayList<>();
+        boolean anyStale = false;
+        for (LiveFeed feed : LiveFeed.values()) {
+            ApiJson.FeedStatus feedStatus = feedStatus(feed, latestSnapshots.get(feed), now);
+            feeds.add(feedStatus);
+            if (feedStatus.stale()) {
+                anyStale = true;
+            }
+        }
+        return new ApiJson.Status(now, anyStale, feeds);
+    }
+
+    private static ApiJson.FeedStatus feedStatus(LiveFeed feed, LiveFeedSnapshot snapshot, Instant now) {
+        if (snapshot == null) {
+            return new ApiJson.FeedStatus(feed.name(), null, null, true);
+        }
+        Duration age = Duration.between(snapshot.feedTimestamp(), now);
+        boolean stale = age.compareTo(STALE_AFTER) > 0;
+        return new ApiJson.FeedStatus(feed.name(), snapshot.feedTimestamp(), age.toSeconds(), stale);
+    }
+}

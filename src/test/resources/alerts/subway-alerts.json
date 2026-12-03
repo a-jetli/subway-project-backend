@@ -1,0 +1,550 @@
+{
+ "header": {
+  "timestamp": 1796085322
+ },
+ "entity": [
+  {
+   "id": "lmm:alert:278638:26",
+   "alert": {
+    "active_period": [
+     {
+      "start": 1796082760
+     }
+    ],
+    "informed_entity": [
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "E"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "F"
+     }
+    ],
+    "header_text": {
+     "translation": [
+      {
+       "text": "[E][F] trains are running with delays in both directions after we moved a train that had its brakes activated near Court Sq-23 St.",
+       "language": "en"
+      },
+      {
+       "text": "<p>[E][F] trains are running with delays in both directions after we moved a train that had its brakes activated near <strong>Court Sq-23 St</strong>.</p>",
+       "language": "en-html"
+      }
+     ]
+    },
+    "transit_realtime.mercury_alert": {
+     "alert_type": "Delays"
+    }
+   }
+  },
+  {
+   "id": "lmm:planned_work:36214",
+   "alert": {
+    "active_period": [
+     {
+      "start": 1796437800,
+      "end": 1796637600
+     },
+     {
+      "start": 1797042600,
+      "end": 1797242400
+     }
+    ],
+    "informed_entity": [
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "401"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "402"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "405"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "406"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "407"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "408"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "409"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "410"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "411"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "412"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "413"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "414",
+      "direction_id": 0
+     }
+    ],
+    "header_text": {
+     "translation": [
+      {
+       "text": "In the Bronx, no [4] service between 161 St-Yankee Stadium and Woodlawn",
+       "language": "en"
+      },
+      {
+       "text": "<p>In the Bronx, no [4] service between <strong>161 St-Yankee Stadium</strong> and <strong>Woodlawn</strong></p>",
+       "language": "en-html"
+      }
+     ]
+    },
+    "transit_realtime.mercury_alert": {
+     "alert_type": "Planned - Part Suspended"
+    }
+   }
+  },
+  {
+   "id": "lmm:planned_work:36208",
+   "alert": {
+    "active_period": [
+     {
+      "start": 1796466600,
+      "end": 1796531400
+     },
+     {
+      "start": 1796558400,
+      "end": 1796617800
+     }
+    ],
+    "informed_entity": [
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A09"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A10"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A11"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A12"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A14"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A15"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A16"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A17"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A18"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A19"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A20"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A21"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A22"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A24"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A25"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A27"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A28"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A30"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A31"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A32"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A33"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A34"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A36"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A38"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A40"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A41"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A42"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A43"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A44"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A45"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A46"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A47"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A48"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A49"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A50"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A51"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A52"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A53"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A54"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "C",
+      "stop_id": "A55"
+     }
+    ],
+    "header_text": {
+     "translation": [
+      {
+       "text": "[C] is suspended - take [A][F]",
+       "language": "en"
+      },
+      {
+       "text": "<p>[C] is suspended - take [A][F]</p>",
+       "language": "en-html"
+      }
+     ]
+    },
+    "transit_realtime.mercury_alert": {
+     "alert_type": "Planned - Suspended"
+    }
+   }
+  },
+  {
+   "id": "lmm:planned_work:36192",
+   "alert": {
+    "active_period": [
+     {
+      "start": 1796139900,
+      "end": 1796155200
+     },
+     {
+      "start": 1796226300,
+      "end": 1796241600
+     },
+     {
+      "start": 1796312700,
+      "end": 1796328000
+     },
+     {
+      "start": 1796399100,
+      "end": 1796414400
+     }
+    ],
+    "informed_entity": [
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "L",
+      "stop_id": "L24"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "L",
+      "stop_id": "L25"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "L",
+      "stop_id": "L22",
+      "direction_id": 1
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "L",
+      "stop_id": "L26",
+      "direction_id": 0
+     }
+    ],
+    "header_text": {
+     "translation": [
+      {
+       "text": "In Brooklyn, no [L] between Broadway Junction and Livonia Av",
+       "language": "en"
+      },
+      {
+       "text": "<p>In Brooklyn, no [L] between <strong>Broadway Junction</strong> and <strong>Livonia Av</strong></p>",
+       "language": "en-html"
+      }
+     ]
+    },
+    "transit_realtime.mercury_alert": {
+     "alert_type": "Planned - Part Suspended"
+    }
+   }
+  },
+  {
+   "id": "lmm:planned_work:36698",
+   "alert": {
+    "active_period": [
+     {
+      "start": 1798036200,
+      "end": 1798052400
+     }
+    ],
+    "informed_entity": [
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "401"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "402"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "405"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "406"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "407"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "408"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "409"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "410"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "411"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "412"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "413"
+     },
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "4",
+      "stop_id": "414"
+     }
+    ],
+    "header_text": {
+     "translation": [
+      {
+       "text": "In the Bronx, no [4] service between 161 St-Yankee Stadium and Woodlawn",
+       "language": "en"
+      },
+      {
+       "text": "<p>In the Bronx, no [4] service between <strong>161 St-Yankee Stadium</strong> and <strong>Woodlawn</strong></p>",
+       "language": "en-html"
+      }
+     ]
+    },
+    "transit_realtime.mercury_alert": {
+     "alert_type": "Planned - Part Suspended"
+    }
+   }
+  },
+  {
+   "id": "lmm:planned_work:36507",
+   "alert": {
+    "active_period": [
+     {
+      "start": 1797484500,
+      "end": 1797501600
+     }
+    ],
+    "informed_entity": [
+     {
+      "agency_id": "MTASBWY",
+      "route_id": "7",
+      "stop_id": "701"
+     }
+    ],
+    "header_text": {
+     "translation": [
+      {
+       "text": "In Queens, no [7] at Flushing-Main St",
+       "language": "en"
+      },
+      {
+       "text": "<p>In Queens, no [7] at <strong>Flushing-Main St</strong></p>",
+       "language": "en-html"
+      }
+     ]
+    },
+    "transit_realtime.mercury_alert": {
+     "alert_type": "Planned - Part Suspended"
+    }
+   }
+  }
+ ]
+}

@@ -16,9 +16,14 @@ public record DatabaseConfig(String url, String user, String password) {
         return new DatabaseConfig(url, user, password);
     }
 
+    /** The url up to "?". A JDBC url can carry a password after it, so only this form belongs in a message. */
+    public String urlWithoutParameters() {
+        return url.split("\\?")[0];
+    }
+
     // A record's built-in toString prints every field, which would put the password in any log line.
     @Override
     public String toString() {
-        return "DatabaseConfig[url=" + url + ", user=" + user + ", password=hidden]";
+        return "DatabaseConfig[url=" + urlWithoutParameters() + ", user=" + user + ", password=hidden]";
     }
 }

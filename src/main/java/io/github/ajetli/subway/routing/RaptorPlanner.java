@@ -1,0 +1,232 @@
+package io.github.ajetli.subway.routing;
+
+import io.github.ajetli.subway.routing.Timetable.Run;
+import io.github.ajetli.subway.routing.TransitNetwork.PatternStop;
+import io.github.ajetli.subway.routing.TransitNetwork.Walk;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * RAPTOR (Round-Based Public Transit Optimized Router, Delling, Pajor and Werneck, 2012).
+ *
+ * It works in rounds. Round 1 rides every line you can board at the start and notes the earliest time
+ * each station can be reached. Round 2 boards again wherever round 1 improved a station, and so on.
+ * After round k it knows the earliest arrival using at most k trains, so it returns one journey for each
+ * number of rides that arrives sooner than fewer rides could: "no transfers, 8:31" and "one transfer, 8:24".
+ */
+public class RaptorPlanner {
+
+    private static final int MAX_RIDES = 8;
+
+    private final TransitNetwork network;
+    private final JourneyBuilder journeyBuilder;
+
+    public RaptorPlanner(TransitNetwork network) {
+        this.network = network;
+        this.journeyBuilder = new JourneyBuilder(network.schedule());
+    }
+
+    /** Journeys from any origin station to any destination station, fewest rides first. Empty if none is found. */
+    public List<Journey> plan(Timetable timetable, Set<String> originStationIds, Set<String> destinationStationIds,
+                              Instant departure) {
+        return plan(timetable, originStationIds, destinationStationIds, departure, 0);
+    }
+
+    /** The same, but only using changes between trains that leave this many seconds to spare. */
+    List<Journey> plan(Timetable timetable, Set<String> originStationIds, Set<String> destinationStationIds,
+                       Instant askedFor, int spareSeconds) {
+        Instant departure = Timetable.roundUpToWholeSecond(askedFor);
+        Search search = new Search(timetable, destinationStationIds, spareSeconds);
+        search.startAt(originStationIds, departure.getEpochSecond());
+
+        List<Journey> journeys = new ArrayList<>();
+        if (search.bestAtDestination != null) {
+            journeys.add(journeyBuilder.build(search.bestAtDestination, departure));
+        }
+        if (search.isAlreadyAtDestination()) {
+            return journeys;
+        }
+        // Walking there is one option. A train may still be faster, so the search goes on.
+        for (int round = 1; round <= MAX_RIDES && search.hasStationsToScan(); round++) {
+            Label bestArrival = search.runRound();
+            if (bestArrival != null) {
+                journeys.add(journeyBuilder.build(bestArrival, departure));
+            }
+        }
+        return journeys;
+    }
+
+    /** The state of one search. A new one per plan() call keeps searches from sharing labels. */
+    private class Search {
+
+        private final Timetable timetable;
+        private final Set<String> destinationStationIds;
+        private final int spareSeconds;
+        // Best label so far at each station for being ready to board a train (after a change or a walk).
+        private final Map<String, Label> bestReady = new HashMap<>();
+        // Earliest a train has pulled into each station, over every round so far.
+        private final Map<String, Long> bestTrainArrival = new HashMap<>();
+        // Ready labels set in the round just finished: where the next round may board.
+        // Kept in the order they were added, so the same search always breaks ties the same way.
+        private Map<String, Label> readyFromLastRound = new LinkedHashMap<>();
+        private Label bestAtDestination;
+
+        Search(Timetable timetable, Set<String> destinationStationIds, int spareSeconds) {
+            this.timetable = timetable;
+            this.destinationStationIds = destinationStationIds;
+            this.spareSeconds = spareSeconds;
+        }
+
+        void startAt(Set<String> originStationIds, long departure) {
+            for (String stationId : new TreeSet<>(originStationIds)) {
+                Label start = Label.start(stationId, departure);
+                improveReady(start, readyFromLastRound);
+                if (destinationStationIds.contains(stationId)) {
+                    bestAtDestination = start;
+                }
+            }
+            Map<String, Label> walkedTo = new LinkedHashMap<>();
+            for (Label start : readyFromLastRound.values()) {
+                walkFrom(start, 0, walkedTo);
+            }
+            readyFromLastRound.putAll(walkedTo);
+        }
+
+        boolean isAlreadyAtDestination() {
+            return bestAtDestination != null && bestAtDestination.kind() == Label.Kind.START;
+        }
+
+        boolean hasStationsToScan() {
+            return !readyFromLastRound.isEmpty();
+        }
+
+        /** One round: ride one more train. Returns the journey's end label if it beat every earlier round. */
+        Label runRound() {
+            Label destinationBefore = bestAtDestination;
+            Map<Pattern, Integer> patternsToScan = patternsThroughReadyStations();
+            Map<String, Label> arrivedByTrain = new LinkedHashMap<>();
+            for (Map.Entry<Pattern, Integer> entry : patternsToScan.entrySet()) {
+                for (RunGroup runGroup : timetable.runGroups(entry.getKey())) {
+                    rideThrough(entry.getKey(), runGroup, entry.getValue(), arrivedByTrain);
+                }
+            }
+
+            Map<String, Label> readyThisRound = new LinkedHashMap<>();
+            for (Label rideArrival : arrivedByTrain.values()) {
+                int changeSeconds = network.changeSecondsAt(rideArrival.stationId());
+                long readyTime = rideArrival.time() + changeSeconds + spareSeconds;
+                improveReady(Label.change(rideArrival.stationId(), readyTime, rideArrival), readyThisRound);
+                walkFrom(rideArrival, spareSeconds, readyThisRound);
+            }
+            readyFromLastRound = readyThisRound;
+
+            if (bestAtDestination != destinationBefore) {
+                return bestAtDestination;
+            }
+            return null;
+        }
+
+        /** For each pattern through a station that became ready last round, the earliest such station on it. */
+        private Map<Pattern, Integer> patternsThroughReadyStations() {
+            Map<Pattern, Integer> firstIndexByPattern = new LinkedHashMap<>();
+            for (String stationId : readyFromLastRound.keySet()) {
+                for (PatternStop patternStop : network.patternStopsAt(stationId)) {
+                    Integer known = firstIndexByPattern.get(patternStop.pattern());
+                    if (known == null || patternStop.index() < known) {
+                        firstIndexByPattern.put(patternStop.pattern(), patternStop.index());
+                    }
+                }
+            }
+            return firstIndexByPattern;
+        }
+
+        /**
+         * Rides the pattern from its first ready station to the end. At each station it first records where the
+         * current train gets you, then checks whether a rider ready here could catch an earlier train instead.
+         * Inside one run group an earlier train is never worse, which is what makes that swap safe.
+         */
+        private void rideThrough(Pattern pattern, RunGroup runGroup, int firstIndex, Map<String, Label> arrivedByTrain) {
+            Run currentRun = null;
+            Label boardedFrom = null;
+            int boardIndex = -1;
+            for (int index = firstIndex; index < pattern.stationIds().size(); index++) {
+                String stationId = pattern.stationIds().get(index);
+                if (runGroup.isClosedInto(index)) {
+                    // No train in this group gets here from the station before. The rider isn't on one anymore.
+                    currentRun = null;
+                }
+                if (currentRun != null) {
+                    long arrival = currentRun.arrivals()[index];
+                    recordTrainArrival(Label.ride(stationId, arrival, boardedFrom, currentRun, boardIndex, index), arrivedByTrain);
+                }
+                Label ready = readyFromLastRound.get(stationId);
+                if (ready == null) {
+                    continue;
+                }
+                boolean couldCatchEarlierTrain = currentRun == null || ready.time() <= currentRun.departures()[index];
+                if (!couldCatchEarlierTrain) {
+                    continue;
+                }
+                Run earliest = runGroup.firstLeaving(index, ready.time());
+                // Two runs in a group can leave here at the same moment. The one firstLeaving picks is never
+                // behind the current one further on, so any different run is worth switching to.
+                if (earliest != null && earliest != currentRun) {
+                    currentRun = earliest;
+                    boardedFrom = ready;
+                    boardIndex = index;
+                }
+            }
+        }
+
+        // Keeps a train arrival only if it beats every earlier arrival at this station and the best known
+        // arrival at the destination: anything later can't lead to a better journey.
+        private void recordTrainArrival(Label rideArrival, Map<String, Label> arrivedByTrain) {
+            Long bestHere = bestTrainArrival.get(rideArrival.stationId());
+            boolean beatsStation = bestHere == null || rideArrival.time() < bestHere;
+            boolean beatsDestination = bestAtDestination == null || rideArrival.time() < bestAtDestination.time();
+            if (!beatsStation || !beatsDestination) {
+                return;
+            }
+            bestTrainArrival.put(rideArrival.stationId(), rideArrival.time());
+            arrivedByTrain.put(rideArrival.stationId(), rideArrival);
+            reachDestination(rideArrival);
+        }
+
+        private void walkFrom(Label arrival, int spareSecondsAfter, Map<String, Label> readyThisRound) {
+            for (Walk walk : network.walksFrom(arrival.stationId())) {
+                Label walked = Label.walk(walk.toStationId(), arrival.time() + walk.seconds(), arrival);
+                reachDestination(walked);
+                // A walk ends at the platform, so without spare time the rider can board right away.
+                Label ready = walked;
+                if (spareSecondsAfter > 0) {
+                    ready = Label.change(walked.stationId(), walked.time() + spareSecondsAfter, walked);
+                }
+                improveReady(ready, readyThisRound);
+            }
+        }
+
+        private void reachDestination(Label arrival) {
+            if (!destinationStationIds.contains(arrival.stationId())) {
+                return;
+            }
+            if (bestAtDestination == null || arrival.time() < bestAtDestination.time()) {
+                bestAtDestination = arrival;
+            }
+        }
+
+        private void improveReady(Label ready, Map<String, Label> readyThisRound) {
+            Label bestSoFar = bestReady.get(ready.stationId());
+            if (bestSoFar != null && bestSoFar.time() <= ready.time()) {
+                return;
+            }
+            bestReady.put(ready.stationId(), ready);
+            readyThisRound.put(ready.stationId(), ready);
+        }
+    }
+}

@@ -1,5 +1,6 @@
 package io.github.ajetli.subway.schedule;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -11,10 +12,10 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /** Builds a tiny two-station schedule zip for tests, with rows copied from MTA's real files. */
-class TestScheduleZip {
+public class TestScheduleZip {
 
     /** A complete, valid set of files. Tests replace one entry to break it on purpose. */
-    static Map<String, String> validFiles() {
+    public static Map<String, String> validFiles() {
         Map<String, String> files = new LinkedHashMap<>();
         files.put("stops.txt", """
                 stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station
@@ -52,15 +53,38 @@ class TestScheduleZip {
         return files;
     }
 
-    static Path write(Path zipPath, Map<String, String> files) throws IOException {
-        try (OutputStream fileOutput = Files.newOutputStream(zipPath);
-             ZipOutputStream zipOutput = new ZipOutputStream(fileOutput)) {
+    /** MTA's stations file for the two test stations, with real rows trimmed to the columns we read plus one more. */
+    public static final String STATIONS_CSV = """
+            GTFS Stop ID,Complex ID,Stop Name,North Direction Label,South Direction Label
+            101,293,Van Cortlandt Park-242 St,Last Stop,Manhattan
+            103,294,238 St,Van Cortlandt,Manhattan
+            """;
+
+    /** Writes STATIONS_CSV into the folder and returns its path. */
+    public static Path writeStations(Path folder) throws IOException {
+        return Files.writeString(folder.resolve("stations.csv"), STATIONS_CSV);
+    }
+
+    public static Path write(Path zipPath, Map<String, String> files) throws IOException {
+        try (OutputStream fileOutput = Files.newOutputStream(zipPath)) {
+            writeZip(fileOutput, files);
+        }
+        return zipPath;
+    }
+
+    public static byte[] toBytes(Map<String, String> files) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        writeZip(bytes, files);
+        return bytes.toByteArray();
+    }
+
+    private static void writeZip(OutputStream output, Map<String, String> files) throws IOException {
+        try (ZipOutputStream zipOutput = new ZipOutputStream(output)) {
             for (Map.Entry<String, String> file : files.entrySet()) {
                 zipOutput.putNextEntry(new ZipEntry(file.getKey()));
                 zipOutput.write(file.getValue().getBytes(StandardCharsets.UTF_8));
                 zipOutput.closeEntry();
             }
         }
-        return zipPath;
     }
 }
