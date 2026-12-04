@@ -13,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,8 +42,13 @@ class ScheduleUpdaterTest {
 
     @AfterEach
     void tearDown() throws Exception {
-        server.close();
-        database.close();
+        // Without Postgres, TestDatabase.create() skips the test before setup finishes, so these can still be null.
+        if (server != null) {
+            server.close();
+        }
+        if (database != null) {
+            database.close();
+        }
     }
 
     @Test
@@ -84,11 +91,30 @@ class ScheduleUpdaterTest {
         updater.loadAtStartup();
         Schedule first = updater.currentSchedule();
 
+        server.respondWith(200, TestScheduleZip.toBytes(filesWithTransfers(2)));
         updater.downloadAndSwitch();
+        server.respondWith(200, TestScheduleZip.toBytes(filesWithTransfers(3)));
         updater.downloadAndSwitch();
 
         assertNotSame(first, updater.currentSchedule());
+        assertEquals(3, updater.currentSchedule().transferCount());
         assertEquals(2, store.listVersionIdsNewestFirst().size());
+    }
+
+    @Test
+    void anUnchangedDownloadSavesNothingAndKeepsTheOlderVersion() throws Exception {
+        updater.loadAtStartup();
+        server.respondWith(200, TestScheduleZip.toBytes(filesWithTransfers(2)));
+        updater.downloadAndSwitch();
+        Schedule changed = updater.currentSchedule();
+        List<Long> versionsBefore = store.listVersionIdsNewestFirst();
+
+        updater.downloadAndSwitch();
+
+        assertSame(changed, updater.currentSchedule());
+        assertEquals(versionsBefore, store.listVersionIdsNewestFirst());
+        assertEquals(2, versionsBefore.size());
+        assertDownloadFolderIsEmpty();
     }
 
     @Test
@@ -103,6 +129,7 @@ class ScheduleUpdaterTest {
                 server.downloaderInto(downloadFolder), failingDeleteStore);
         updaterWithFailingDelete.loadAtStartup();
         Schedule first = updaterWithFailingDelete.currentSchedule();
+        server.respondWith(200, TestScheduleZip.toBytes(filesWithTransfers(2)));
 
         ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
         PrintStream originalErr = System.err;
@@ -117,6 +144,18 @@ class ScheduleUpdaterTest {
         String log = errBytes.toString(StandardCharsets.UTF_8);
         assertFalse(log.contains("keeping the current schedule"));
         assertTrue(log.contains("delete failed"));
+    }
+
+    /** Valid files with the first transferCount of three transfer rows, so each count makes a different zip. */
+    private static Map<String, String> filesWithTransfers(int transferCount) {
+        List<String> rows = List.of("101,101,2,180", "103,103,2,120", "101,103,2,300");
+        StringBuilder transfers = new StringBuilder("from_stop_id,to_stop_id,transfer_type,min_transfer_time\n");
+        for (String row : rows.subList(0, transferCount)) {
+            transfers.append(row).append("\n");
+        }
+        Map<String, String> files = TestScheduleZip.validFiles();
+        files.put("transfers.txt", transfers.toString());
+        return files;
     }
 
     private void assertDownloadFolderIsEmpty() throws Exception {

@@ -26,7 +26,10 @@ class LivePositionStoreTest {
 
     @AfterEach
     void dropDatabase() throws Exception {
-        database.close();
+        // Without Postgres, TestDatabase.create() skips the test before setup finishes, so this can still be null.
+        if (database != null) {
+            database.close();
+        }
     }
 
     @Test

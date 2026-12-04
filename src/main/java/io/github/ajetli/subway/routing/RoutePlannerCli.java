@@ -25,18 +25,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Random;
 import java.util.Set;
 
 /**
- * THROWAWAY: a terminal trip planner for checking both planners by hand before the trip planner goes into
- * the API. Delete it once one planner is chosen and served over HTTP.
+ * THROWAWAY: a terminal trip planner for checking RAPTOR by hand before the trip planner goes into
+ * the API. Delete it once /api/trips serves trips.
  *
  * Needs Postgres running with a saved schedule. Run with:
  *   mvn -q compile exec:java -Dexec.mainClass=io.github.ajetli.subway.routing.RoutePlannerCli
  * then type lines like "Times Sq | Atlantic Av | 08:30". Leave the time off for "now".
- * Add -Dexec.args="--compare 200" to plan 200 random trips with both planners and report where they differ.
- * Each run picks new trips and prints its seed. Pass that seed as a second number to repeat the same trips.
  */
 public class RoutePlannerCli {
 
@@ -46,7 +43,6 @@ public class RoutePlannerCli {
     private final Schedule schedule;
     private final TransitNetwork network;
     private final RaptorPlanner raptor;
-    private final DijkstraPlanner dijkstra;
     private final TripPlanner tripPlanner;
     private final ClosedTrack closedTrack;
 
@@ -54,7 +50,6 @@ public class RoutePlannerCli {
         this.schedule = schedule;
         this.network = new TransitNetwork(schedule);
         this.raptor = new RaptorPlanner(network);
-        this.dijkstra = new DijkstraPlanner(network);
         this.tripPlanner = new TripPlanner(network);
         this.closedTrack = closedTrack;
     }
@@ -68,14 +63,6 @@ public class RoutePlannerCli {
         System.out.println("Network: " + cli.network.patterns().size() + " patterns, built in "
                 + millisSince(buildStart) + " ms");
 
-        if (args.length >= 2 && args[0].equals("--compare")) {
-            long seed = System.currentTimeMillis();
-            if (args.length == 3) {
-                seed = Long.parseLong(args[2]);
-            }
-            cli.compareRandomTrips(Integer.parseInt(args[1]), seed);
-            return;
-        }
         System.out.println("Type: from | to | HH:mm (time optional). Empty line quits.");
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in));
         String line = input.readLine();
@@ -123,21 +110,11 @@ public class RoutePlannerCli {
         long raptorStart = System.nanoTime();
         List<Journey> raptorJourneys = raptor.plan(timetable, stationIds(from), stationIds(to), departure);
         long raptorMillis = millisSince(raptorStart);
-        long dijkstraStart = System.nanoTime();
-        Optional<Journey> dijkstraJourney = dijkstra.plan(timetable, stationIds(from), stationIds(to), departure);
-        long dijkstraMillis = millisSince(dijkstraStart);
 
         System.out.println("  RAPTOR (" + raptorMillis + " ms): " + raptorJourneys.size() + " option(s)");
         for (Journey journey : raptorJourneys) {
             printJourney(journey);
         }
-        System.out.println("  Dijkstra (" + dijkstraMillis + " ms):");
-        if (dijkstraJourney.isPresent()) {
-            printJourney(dijkstraJourney.get());
-        } else {
-            System.out.println("    no route found");
-        }
-        System.out.println("  Same earliest arrival: " + sameEarliestArrival(raptorJourneys, dijkstraJourney));
         System.out.println();
     }
 
@@ -181,68 +158,6 @@ public class RoutePlannerCli {
                 }
             }
         }
-    }
-
-    private static boolean sameEarliestArrival(List<Journey> raptorJourneys, Optional<Journey> dijkstraJourney) {
-        if (raptorJourneys.isEmpty() || dijkstraJourney.isEmpty()) {
-            return raptorJourneys.isEmpty() && dijkstraJourney.isEmpty();
-        }
-        Journey fastestRaptor = raptorJourneys.get(raptorJourneys.size() - 1);
-        return fastestRaptor.arrival().equals(dijkstraJourney.get().arrival());
-    }
-
-    /** Plans random trips at random times today with both planners, then reports disagreements and speed. */
-    private void compareRandomTrips(int tripCount, long seed) {
-        System.out.println("Seed " + seed);
-        List<StationComplex> complexes = new ArrayList<>(schedule.complexes());
-        Random random = new Random(seed);
-        LocalDate today = LocalDate.now(ServiceTime.NEW_YORK);
-        int disagreements = 0;
-        int noRoute = 0;
-        long totalTimetableMillis = 0;
-        long totalRaptorMillis = 0;
-        long totalDijkstraMillis = 0;
-        long slowestRaptorMillis = 0;
-        long slowestDijkstraMillis = 0;
-
-        for (int trip = 0; trip < tripCount; trip++) {
-            StationComplex from = complexes.get(random.nextInt(complexes.size()));
-            StationComplex to = complexes.get(random.nextInt(complexes.size()));
-            LocalTime time = LocalTime.of(random.nextInt(24), random.nextInt(60));
-            Instant departure = ZonedDateTime.of(today, time, ServiceTime.NEW_YORK).toInstant();
-
-            long timetableStart = System.nanoTime();
-            Timetable timetable = new Timetable(network, departure, SEARCH_WINDOW);
-            totalTimetableMillis += millisSince(timetableStart);
-
-            long raptorStart = System.nanoTime();
-            List<Journey> raptorJourneys = raptor.plan(timetable, stationIds(from), stationIds(to), departure);
-            long raptorMillis = millisSince(raptorStart);
-            long dijkstraStart = System.nanoTime();
-            Optional<Journey> dijkstraJourney = dijkstra.plan(timetable, stationIds(from), stationIds(to), departure);
-            long dijkstraMillis = millisSince(dijkstraStart);
-
-            totalRaptorMillis += raptorMillis;
-            totalDijkstraMillis += dijkstraMillis;
-            slowestRaptorMillis = Math.max(slowestRaptorMillis, raptorMillis);
-            slowestDijkstraMillis = Math.max(slowestDijkstraMillis, dijkstraMillis);
-            if (raptorJourneys.isEmpty() && dijkstraJourney.isEmpty()) {
-                noRoute++;
-                System.out.println("no route: " + from.name() + " " + schedule.routeIdsAt(from.stationIds().get(0))
-                        + " -> " + to.name() + " " + schedule.routeIdsAt(to.stationIds().get(0)) + " at " + time);
-            }
-            if (!sameEarliestArrival(raptorJourneys, dijkstraJourney)) {
-                disagreements++;
-                System.out.println("DIFFERENT: " + from.name() + " -> " + to.name() + " at " + time);
-                planAndPrint(from, to, departure);
-            }
-        }
-        System.out.println(tripCount + " random trips: " + (tripCount - noRoute) + " have a route, "
-                + disagreements + " disagreements, " + noRoute + " have no route within " + SEARCH_WINDOW.toHours() + " hours");
-        System.out.println("Agreeing doesn't prove a route is right: both planners read the same timetable. RandomNetworkTest is the real check.");
-        System.out.println("average ms: timetable " + totalTimetableMillis / tripCount + ", RAPTOR " + totalRaptorMillis / tripCount
-                + ", Dijkstra " + totalDijkstraMillis / tripCount);
-        System.out.println("slowest ms: RAPTOR " + slowestRaptorMillis + ", Dijkstra " + slowestDijkstraMillis);
     }
 
     /** A complex by ID, exact name, or the only name containing the text. Prints the choices if several match. */

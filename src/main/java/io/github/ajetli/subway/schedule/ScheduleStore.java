@@ -35,12 +35,12 @@ public class ScheduleStore {
         this.databaseConfig = databaseConfig;
     }
 
-    /** Saves the schedule as a new version and returns its versionId. */
-    public long saveNewVersion(Schedule schedule, String sourceFile) throws SQLException, IOException {
+    /** Saves the schedule as a new version and returns its versionId. contentHash is the downloaded files' hash. */
+    public long saveNewVersion(Schedule schedule, String sourceFile, String contentHash) throws SQLException, IOException {
         try (Connection connection = connect()) {
             connection.setAutoCommit(false);
             try {
-                long versionId = insertVersion(connection, sourceFile);
+                long versionId = insertVersion(connection, sourceFile, contentHash);
                 copyStops(connection, versionId, schedule);
                 copyRoutes(connection, versionId, schedule);
                 copyTrips(connection, versionId, schedule);
@@ -87,6 +87,19 @@ public class ScheduleStore {
         }
     }
 
+    /** The content hash of the newest version. Empty if there is no version, or it was saved before hashes existed. */
+    public Optional<String> findNewestContentHash() throws SQLException {
+        String sql = "SELECT content_hash FROM schedule_versions ORDER BY version_id DESC LIMIT 1";
+        try (Connection connection = connect();
+             Statement statement = connection.createStatement();
+             ResultSet rows = statement.executeQuery(sql)) {
+            if (!rows.next()) {
+                return Optional.empty();
+            }
+            return Optional.ofNullable(rows.getString("content_hash"));
+        }
+    }
+
     public List<Long> listVersionIdsNewestFirst() throws SQLException {
         List<Long> versionIds = new ArrayList<>();
         try (Connection connection = connect();
@@ -115,10 +128,11 @@ public class ScheduleStore {
         }
     }
 
-    private static long insertVersion(Connection connection, String sourceFile) throws SQLException {
-        String sql = "INSERT INTO schedule_versions (source_file) VALUES (?) RETURNING version_id";
+    private static long insertVersion(Connection connection, String sourceFile, String contentHash) throws SQLException {
+        String sql = "INSERT INTO schedule_versions (source_file, content_hash) VALUES (?, ?) RETURNING version_id";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, sourceFile);
+            statement.setString(2, contentHash);
             try (ResultSet rows = statement.executeQuery()) {
                 rows.next();
                 return rows.getLong("version_id");

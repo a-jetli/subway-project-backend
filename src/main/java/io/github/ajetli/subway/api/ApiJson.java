@@ -42,6 +42,10 @@ public final class ApiJson {
     public record Route(String routeId, String shortName, String longName, String color, String textColor) {
     }
 
+    /** GET /api/lines: one line's station paths, all ordered in the southbound direction. */
+    public record Line(String routeId, List<List<String>> paths) {
+    }
+
     /** One train due at a platform. directionLabel and delaySeconds can be null. */
     public record Arrival(
             String routeId,
@@ -105,6 +109,26 @@ public final class ApiJson {
 
     /** One live feed. feedTimestamp and ageSeconds are null if we have no good copy of it. */
     public record FeedStatus(String feed, Instant feedTimestamp, Long ageSeconds, boolean stale) {
+    }
+
+    /** GET /api/alerts: MTA's alerts in effect now. downloadedAt is null until the first alerts download succeeds. */
+    public record Alerts(Instant downloadedAt, List<Alert> alerts) {
+    }
+
+    /**
+     * One MTA alert in effect now. type is MTA's label, such as "Delays" or "Planned - Stops Skipped".
+     * headline and description are plain text where "[A]" marks a line. description can be empty.
+     * complexIds can be empty. activeUntil is null when MTA gives no end.
+     */
+    public record Alert(
+            String alertId,
+            String type,
+            String headline,
+            String description,
+            List<String> routeIds,
+            List<String> complexIds,
+            Instant activeSince,
+            Instant activeUntil) {
     }
 
     /** Any error: an unknown station, a wrong path, or a failure on our side. */

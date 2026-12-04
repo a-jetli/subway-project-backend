@@ -173,10 +173,6 @@ public class Schedule {
         return Optional.ofNullable(stopsById.get(stopId));
     }
 
-    public Optional<Route> findRoute(String routeId) {
-        return Optional.ofNullable(routesById.get(routeId));
-    }
-
     public Optional<Trip> findTrip(String tripId) {
         return Optional.ofNullable(tripsById.get(tripId));
     }

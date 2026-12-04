@@ -30,7 +30,10 @@ class ScheduleStoreTest {
 
     @AfterEach
     void dropTables() throws Exception {
-        database.close();
+        // Without Postgres, TestDatabase.create() skips the test before setup finishes, so this can still be null.
+        if (database != null) {
+            database.close();
+        }
     }
 
     @Test
@@ -43,7 +46,7 @@ class ScheduleStoreTest {
                 """);
         Schedule saved = parse(files);
 
-        store.saveNewVersion(saved, "test.zip");
+        store.saveNewVersion(saved, "test.zip", "test-hash");
         Schedule loaded = store.loadNewestVersion().orElseThrow();
 
         assertEquals(new HashSet<>(saved.stops()), new HashSet<>(loaded.stops()));
@@ -66,15 +69,25 @@ class ScheduleStoreTest {
     }
 
     @Test
+    void findsTheNewestVersionsContentHash() throws Exception {
+        assertTrue(store.findNewestContentHash().isEmpty());
+        Schedule schedule = parse(TestScheduleZip.validFiles());
+        store.saveNewVersion(schedule, "older.zip", "older-hash");
+        store.saveNewVersion(schedule, "newer.zip", "newer-hash");
+
+        assertEquals(Optional.of("newer-hash"), store.findNewestContentHash());
+    }
+
+    @Test
     void loadsTheNewestVersion() throws Exception {
-        store.saveNewVersion(parse(TestScheduleZip.validFiles()), "older.zip");
+        store.saveNewVersion(parse(TestScheduleZip.validFiles()), "older.zip", "older-hash");
         Map<String, String> newerFiles = TestScheduleZip.validFiles();
         newerFiles.put("transfers.txt", """
                 from_stop_id,to_stop_id,transfer_type,min_transfer_time
                 101,101,2,180
                 103,103,2,120
                 """);
-        store.saveNewVersion(parse(newerFiles), "newer.zip");
+        store.saveNewVersion(parse(newerFiles), "newer.zip", "newer-hash");
 
         Schedule loaded = store.loadNewestVersion().orElseThrow();
 
@@ -84,9 +97,9 @@ class ScheduleStoreTest {
     @Test
     void deletingOldVersionsRemovesTheirRowsFromEveryTable() throws Exception {
         Schedule schedule = parse(TestScheduleZip.validFiles());
-        long firstVersion = store.saveNewVersion(schedule, "first.zip");
-        long secondVersion = store.saveNewVersion(schedule, "second.zip");
-        long thirdVersion = store.saveNewVersion(schedule, "third.zip");
+        long firstVersion = store.saveNewVersion(schedule, "first.zip", "first-hash");
+        long secondVersion = store.saveNewVersion(schedule, "second.zip", "second-hash");
+        long thirdVersion = store.saveNewVersion(schedule, "third.zip", "third-hash");
 
         store.deleteAllButNewest(2);
 

@@ -1,6 +1,6 @@
 # subway-project-backend
 
-The backend for a live NYC subway map and trip planner. It loads MTA's subway schedule, follows MTA's live train feeds, matches live trains to the schedule, plans trips, and serves the results as JSON. A React frontend is planned.
+The backend for a live NYC subway map and trip planner. It loads MTA's subway schedule, follows MTA's live train feeds, matches live trains to the schedule, plans trips, and serves the results as JSON. The React frontend, a live map with station boards and line sheets, lives in its own repo, `subway-frontend`.
 
 Data comes from the MTA and is passed on through this server. The MTA does not endorse this project.
 
@@ -25,7 +25,7 @@ Maven uses whatever Java `JAVA_HOME` points to. If `mvn -version` shows a Java o
    mvn compile exec:java
    ```
 
-   The first start downloads MTA's schedule and saves it to Postgres, which took 45 to 105 seconds when measured. Later starts load it from Postgres. You should see `API ready at http://localhost:8080/api/stations`.
+   The first start downloads MTA's schedule and saves it to Postgres, which took 25 to 105 seconds when measured. Later starts load it from Postgres. You should see `API ready at http://localhost:8080/api/stations`.
 
 3. Try `http://localhost:8080/api/stations`. Press Ctrl-C to stop.
 
@@ -46,5 +46,9 @@ The database tests need the Postgres from `docker compose up -d`. Without it the
 | `GET /api/stations` | every station complex |
 | `GET /api/stations/{complexId}/arrivals` | trains due at one complex in the next hour, live times over scheduled |
 | `GET /api/routes` | every line, with its colors |
+| `GET /api/lines` | every line's ordered station paths, including express patterns and branches, in the southbound direction |
 | `GET /api/trains` | where every live train was last seen, with the timetable times around its next stop |
 | `GET /api/status` | how old each live feed is |
+| `GET /api/alerts` | MTA's service alerts in effect now, with their lines and stations |
+
+Responses are gzipped when the client asks for it, as browsers do. With curl, add `--compressed`.

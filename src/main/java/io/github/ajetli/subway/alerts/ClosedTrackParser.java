@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -42,8 +41,8 @@ public class ClosedTrackParser {
             return;
         }
         JsonNode activePeriods = alert.path("active_period");
-        String text = headline(alert);
-        for (String routeId : routeIdsIn(alert)) {
+        String text = AlertParser.englishText(alert.path("header_text"));
+        for (String routeId : AlertParser.routeIdsIn(alert)) {
             Map<String, Set<Direction>> closedAt = stationsListedFor(routeId, alert);
             if (!isWholeLine && closedAt.isEmpty()) {
                 // A part closure with no stations listed closes nothing: we can't tell which part, and closing the
@@ -62,16 +61,6 @@ public class ClosedTrackParser {
                 closures.add(new Closure(routeId, isWholeLine, onlyDirection, closedAt, from, until, text));
             }
         }
-    }
-
-    private static Set<String> routeIdsIn(JsonNode alert) {
-        Set<String> routeIds = new TreeSet<>();
-        for (JsonNode informed : alert.path("informed_entity")) {
-            if (informed.has("route_id")) {
-                routeIds.add(informed.path("route_id").asString());
-            }
-        }
-        return routeIds;
     }
 
     private static Map<String, Set<Direction>> stationsListedFor(String routeId, JsonNode alert) {
@@ -114,14 +103,5 @@ public class ClosedTrackParser {
             return directions.iterator().next();
         }
         return null;
-    }
-
-    private static String headline(JsonNode alert) {
-        for (JsonNode translation : alert.path("header_text").path("translation")) {
-            if (translation.path("language").asString("").equals("en")) {
-                return translation.path("text").asString("");
-            }
-        }
-        return "";
     }
 }

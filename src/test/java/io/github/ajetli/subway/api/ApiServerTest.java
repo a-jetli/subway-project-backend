@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.ajetli.subway.DatabaseConfig;
 import io.github.ajetli.subway.TestDatabase;
+import io.github.ajetli.subway.alerts.AlertsFeed;
+import io.github.ajetli.subway.alerts.AlertsUpdater;
 import io.github.ajetli.subway.realtime.LiveFeedUpdater;
 import io.github.ajetli.subway.realtime.LivePosition;
 import io.github.ajetli.subway.realtime.LivePositionStore;
@@ -13,6 +15,7 @@ import io.github.ajetli.subway.realtime.TrainStatus;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.ScheduleParser;
 import io.github.ajetli.subway.schedule.TestScheduleZip;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.net.URI;
@@ -25,9 +28,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.GZIPInputStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,14 +60,19 @@ class ApiServerTest {
         database = TestDatabase.create();
         positionStore = new LivePositionStore(database.config());
         LiveFeedUpdater liveFeedUpdater = new LiveFeedUpdater(client, positionStore);
-        server = new ApiServer(0, () -> schedule, liveFeedUpdater, positionStore);
+        server = new ApiServer(0, () -> schedule, liveFeedUpdater, positionStore, noAlertsYet());
         server.start();
     }
 
     @AfterEach
     void stopServer() throws Exception {
-        server.stop();
-        database.close();
+        // Without Postgres, TestDatabase.create() skips the test before setup finishes, so these can still be null.
+        if (server != null) {
+            server.stop();
+        }
+        if (database != null) {
+            database.close();
+        }
     }
 
     @Test
@@ -74,6 +84,30 @@ class ApiServerTest {
         JsonNode complexes = jsonMapper.readTree(response.body());
         assertEquals(2, complexes.size());
         assertEquals("294", complexes.get(0).get("complexId").asString());
+    }
+
+    @Test
+    void linesComeBackAsOrderedStationIdsThatAnySiteMayRead() throws Exception {
+        HttpResponse<String> response = get("/api/lines");
+
+        assertEquals(200, response.statusCode());
+        assertEquals("*", response.headers().firstValue("Access-Control-Allow-Origin").orElseThrow());
+        assertEquals("application/json; charset=utf-8", response.headers().firstValue("Content-Type").orElseThrow());
+        assertEquals("[{\"routeId\":\"1\",\"paths\":[[\"101\",\"103\"]]}]", response.body());
+    }
+
+    @Test
+    void linePathsFollowTheCurrentSchedule() throws Exception {
+        assertEquals("[{\"routeId\":\"1\",\"paths\":[[\"101\",\"103\"]]}]", get("/api/lines").body());
+        Map<String, String> files = TestScheduleZip.validFiles();
+        files.put("stop_times.txt", """
+                trip_id,stop_id,arrival_time,departure_time,stop_sequence
+                LATE_NIGHT_1..S03R,101S,23:59:00,23:59:00,1
+                """);
+        Path zip = TestScheduleZip.write(tempFolder.resolve("updated.zip"), files);
+        schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+
+        assertEquals("[{\"routeId\":\"1\",\"paths\":[[\"101\"]]}]", get("/api/lines").body());
     }
 
     @Test
@@ -113,7 +147,8 @@ class ApiServerTest {
         LivePositionStore downStore = new LivePositionStore(new DatabaseConfig("jdbc:postgresql://127.0.0.1:1/none", "none", "none"));
         Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), TestScheduleZip.validFiles());
         Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
-        ApiServer serverWithoutDatabase = new ApiServer(0, () -> schedule, new LiveFeedUpdater(client, downStore), downStore);
+        ApiServer serverWithoutDatabase = new ApiServer(0, () -> schedule, new LiveFeedUpdater(client, downStore), downStore,
+                noAlertsYet());
         serverWithoutDatabase.start();
         try {
             HttpResponse<String> response = client.send(HttpRequest.newBuilder(
@@ -150,7 +185,7 @@ class ApiServerTest {
                 throw new IllegalStateException(exception);
             }
             return schedule;
-        }, new LiveFeedUpdater(client, positionStore), positionStore);
+        }, new LiveFeedUpdater(client, positionStore), positionStore, noAlertsYet());
         concurrentServer.start();
         URI routesUri = URI.create("http://127.0.0.1:" + concurrentServer.port() + "/api/routes");
         var blockedResponse = client.sendAsync(HttpRequest.newBuilder(routesUri).build(),
@@ -204,6 +239,35 @@ class ApiServerTest {
         assertEquals(405, response.statusCode());
         assertEquals("", response.body());
         assertEquals("", errBytes.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void alertsAreAnEmptyListUntilTheFirstDownload() throws Exception {
+        HttpResponse<String> response = get("/api/alerts");
+
+        assertEquals(200, response.statusCode());
+        assertEquals("{\"downloadedAt\":null,\"alerts\":[]}", response.body());
+    }
+
+    @Test
+    void aBrowserGetsGzippedJsonAndPlainClientsGetPlainJson() throws Exception {
+        String plain = get("/api/stations").body();
+        URI uri = URI.create("http://127.0.0.1:" + server.port() + "/api/stations");
+        HttpRequest request = HttpRequest.newBuilder(uri).header("Accept-Encoding", "gzip, deflate, br").GET().build();
+
+        HttpResponse<byte[]> zipped = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+
+        assertEquals("gzip", zipped.headers().firstValue("Content-Encoding").orElseThrow());
+        assertEquals("Accept-Encoding", zipped.headers().firstValue("Vary").orElseThrow());
+        try (GZIPInputStream unzipped = new GZIPInputStream(new ByteArrayInputStream(zipped.body()))) {
+            assertEquals(plain, new String(unzipped.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        assertTrue(get("/api/stations").headers().firstValue("Content-Encoding").isEmpty());
+    }
+
+    // Never refreshed, so it holds no alerts. ApiResponsesTest covers alerts with content.
+    private AlertsUpdater noAlertsYet() {
+        return new AlertsUpdater(new AlertsFeed(client));
     }
 
     private HttpResponse<String> get(String path) throws Exception {

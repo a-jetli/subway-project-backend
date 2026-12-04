@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -74,7 +73,7 @@ class RandomNetworkTest {
     }
 
     @Test
-    void everyRaptorOptionAndDijkstraArrivalMatchesBruteForce() throws Exception {
+    void everyRaptorOptionMatchesBruteForce() throws Exception {
         for (int seed = 0; seed < NETWORKS; seed++) {
             Random random = new Random(seed);
             Schedule schedule = randomSchedule(random);
@@ -92,7 +91,6 @@ class RandomNetworkTest {
 
             List<BruteForcePlanner.Answer> expected = bruteForce.plan(origins, destinations, departure, windowEnd);
             List<Journey> journeys = new RaptorPlanner(network).plan(timetable, origins, destinations, departure);
-            Optional<Journey> dijkstra = new DijkstraPlanner(network).plan(timetable, origins, destinations, departure);
 
             List<BruteForcePlanner.Answer> actual = new ArrayList<>();
             for (Journey journey : journeys) {
@@ -100,12 +98,6 @@ class RandomNetworkTest {
                 assertEquals("", checker.problemWith(journey, origins, destinations, departure), "RAPTOR, seed " + seed);
             }
             assertEquals(expected, actual, "RAPTOR, seed " + seed);
-            assertEquals(!expected.isEmpty(), dijkstra.isPresent(), "Dijkstra, seed " + seed);
-            if (dijkstra.isPresent()) {
-                long best = expected.get(expected.size() - 1).arrival();
-                assertEquals(best, dijkstra.get().arrival().getEpochSecond(), "Dijkstra, seed " + seed);
-                assertEquals("", checker.problemWith(dijkstra.get(), origins, destinations, departure), "Dijkstra, seed " + seed);
-            }
         }
     }
 

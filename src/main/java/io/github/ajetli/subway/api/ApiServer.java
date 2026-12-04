@@ -2,6 +2,7 @@ package io.github.ajetli.subway.api;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.github.ajetli.subway.alerts.AlertsUpdater;
 import io.github.ajetli.subway.arrivals.Arrival;
 import io.github.ajetli.subway.arrivals.ArrivalBoard;
 import io.github.ajetli.subway.realtime.LiveFeedUpdater;
@@ -10,6 +11,7 @@ import io.github.ajetli.subway.realtime.TripMatcher;
 import io.github.ajetli.subway.realtime.LivePositionStore;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.StationComplex;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.io.OutputStream;
@@ -21,6 +23,7 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
+import java.util.zip.GZIPOutputStream;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -30,9 +33,11 @@ import tools.jackson.databind.json.JsonMapper;
  * <pre>
  * GET /api/stations                        every station complex with its per-line stations
  * GET /api/routes                          every line with its colors
+ * GET /api/lines                           every line's ordered station paths
  * GET /api/stations/{complexId}/arrivals   trains due in the next hour
  * GET /api/trains                          where every live train was last seen
  * GET /api/status                          how fresh each live feed is
+ * GET /api/alerts                          MTA's alerts in effect now
  * </pre>
  */
 public class ApiServer {
@@ -46,11 +51,14 @@ public class ApiServer {
     private final Supplier<Schedule> currentSchedule;
     private final LiveFeedUpdater liveFeedUpdater;
     private final LivePositionStore positionStore;
+    private final AlertsUpdater alertsUpdater;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
-    // Both rebuilt only when the schedule changes, because building a TripMatcher reads every trip.
+    // Rebuilt only when the schedule changes, because the matcher and line paths read every trip.
     private TripMatcher tripMatcher;
     private ArrivalBoard arrivalBoard;
+    private Schedule linesSchedule;
+    private List<ApiJson.Line> lines;
 
     /**
      * currentSchedule is a function that returns the schedule in use right now. Main passes
@@ -58,10 +66,11 @@ public class ApiServer {
      * The supplier must support concurrent requests. Port 0 picks any free port, which tests use.
      */
     public ApiServer(int port, Supplier<Schedule> currentSchedule, LiveFeedUpdater liveFeedUpdater,
-                     LivePositionStore positionStore) throws IOException {
+                     LivePositionStore positionStore, AlertsUpdater alertsUpdater) throws IOException {
         this.currentSchedule = currentSchedule;
         this.liveFeedUpdater = liveFeedUpdater;
         this.positionStore = positionStore;
+        this.alertsUpdater = alertsUpdater;
         this.server = HttpServer.create(new InetSocketAddress(port), 0);
         this.requestExecutor = Executors.newFixedThreadPool(4);
         server.setExecutor(requestExecutor);
@@ -116,10 +125,14 @@ public class ApiServer {
             sendArrivals(exchange, arrivalsComplexId.get());
         } else if (path.equals("/api/routes")) {
             sendJson(exchange, 200, ApiResponses.routes(currentSchedule.get()));
+        } else if (path.equals("/api/lines")) {
+            sendJson(exchange, 200, linesFor(currentSchedule.get()));
         } else if (path.equals("/api/trains")) {
             sendTrains(exchange);
         } else if (path.equals("/api/status")) {
             sendJson(exchange, 200, ApiResponses.status(liveFeedUpdater.latestSnapshots(), Instant.now()));
+        } else if (path.equals("/api/alerts")) {
+            sendJson(exchange, 200, ApiResponses.alerts(currentSchedule.get(), alertsUpdater.latest(), Instant.now()));
         } else {
             sendJson(exchange, 404, new ApiJson.Error("No such endpoint: " + path));
         }
@@ -188,15 +201,53 @@ public class ApiServer {
         return arrivalBoard;
     }
 
+    private synchronized List<ApiJson.Line> linesFor(Schedule schedule) {
+        if (linesSchedule != schedule) {
+            lines = ApiResponses.lines(schedule);
+            linesSchedule = schedule;
+        }
+        return lines;
+    }
+
     private void sendJson(HttpExchange exchange, int status, Object body) throws IOException {
         byte[] json = jsonMapper.writeValueAsBytes(body);
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         // The frontend runs on a different address than this server, so the browser needs this
         // header before it lets the page read the response. The data is public, so any site may read it.
         exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
-        exchange.sendResponseHeaders(status, json.length);
-        try (OutputStream responseBody = exchange.getResponseBody()) {
-            responseBody.write(json);
+        // Caches between us and the browser must keep the gzipped and plain copies apart.
+        exchange.getResponseHeaders().set("Vary", "Accept-Encoding");
+        byte[] responseBytes = json;
+        if (acceptsGzip(exchange)) {
+            // JSON shrinks about 90%. /api/trains, polled every 15 seconds, goes from about 330 kB to 23 kB.
+            responseBytes = gzip(json);
+            exchange.getResponseHeaders().set("Content-Encoding", "gzip");
         }
+        exchange.sendResponseHeaders(status, responseBytes.length);
+        try (OutputStream responseBody = exchange.getResponseBody()) {
+            responseBody.write(responseBytes);
+        }
+    }
+
+    // Every browser sends "Accept-Encoding: gzip". Plain clients like curl don't, unless asked, and get plain JSON.
+    private static boolean acceptsGzip(HttpExchange exchange) {
+        List<String> acceptedEncodings = exchange.getRequestHeaders().get("Accept-Encoding");
+        if (acceptedEncodings == null) {
+            return false;
+        }
+        for (String encodings : acceptedEncodings) {
+            if (encodings.toLowerCase().contains("gzip")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static byte[] gzip(byte[] plain) throws IOException {
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzipStream = new GZIPOutputStream(compressed)) {
+            gzipStream.write(plain);
+        }
+        return compressed.toByteArray();
     }
 }

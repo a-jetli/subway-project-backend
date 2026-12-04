@@ -14,7 +14,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,10 +45,11 @@ class PlannerTest {
     }
 
     @Test
-    void dijkstraFindsTheFasterTransfer() throws Exception {
+    void theFastestOptionTakesTheTransfer() throws Exception {
         TransitNetwork network = buildNetwork(60);
 
-        Journey journey = new DijkstraPlanner(network).plan(timetable(network), Set.of("101"), Set.of("104"), MONDAY_7_55).orElseThrow();
+        List<Journey> journeys = new RaptorPlanner(network).plan(timetable(network), Set.of("101"), Set.of("104"), MONDAY_7_55);
+        Journey journey = journeys.get(journeys.size() - 1);
 
         assertEquals(Instant.parse("2026-11-23T13:15:00Z"), journey.arrival());
         assertEquals("1", journey.legs().get(0).routeId());
@@ -63,11 +63,9 @@ class PlannerTest {
         TransitNetwork network = buildNetwork(180);
 
         List<Journey> raptorJourneys = new RaptorPlanner(network).plan(timetable(network), Set.of("101"), Set.of("104"), MONDAY_7_55);
-        Optional<Journey> dijkstraJourney = new DijkstraPlanner(network).plan(timetable(network), Set.of("101"), Set.of("104"), MONDAY_7_55);
 
         assertEquals(1, raptorJourneys.size());
         assertEquals(Instant.parse("2026-11-23T13:20:00Z"), raptorJourneys.get(0).arrival());
-        assertEquals(Instant.parse("2026-11-23T13:20:00Z"), dijkstraJourney.orElseThrow().arrival());
     }
 
     @Test
@@ -75,10 +73,9 @@ class PlannerTest {
         TransitNetwork network = buildNetwork(60);
 
         List<Journey> raptorJourneys = new RaptorPlanner(network).plan(timetable(network), Set.of("103"), Set.of("103"), MONDAY_7_55);
-        Journey dijkstraJourney = new DijkstraPlanner(network).plan(timetable(network), Set.of("103"), Set.of("103"), MONDAY_7_55).orElseThrow();
 
         assertEquals(0, raptorJourneys.get(0).rides());
-        assertTrue(dijkstraJourney.legs().isEmpty());
+        assertTrue(raptorJourneys.get(0).legs().isEmpty());
     }
 
     @Test
@@ -88,7 +85,6 @@ class PlannerTest {
         Timetable timetable = new Timetable(network, afterTheLastTrain, Duration.ofHours(1));
 
         assertTrue(new RaptorPlanner(network).plan(timetable, Set.of("101"), Set.of("104"), afterTheLastTrain).isEmpty());
-        assertTrue(new DijkstraPlanner(network).plan(timetable, Set.of("101"), Set.of("104"), afterTheLastTrain).isEmpty());
     }
 
     @Test
@@ -112,10 +108,8 @@ class PlannerTest {
         Timetable timetable = new Timetable(network, at8, Duration.ofHours(2));
 
         List<Journey> raptor = new RaptorPlanner(network).plan(timetable, Set.of("103"), Set.of("104"), at8);
-        Journey dijkstra = new DijkstraPlanner(network).plan(timetable, Set.of("103"), Set.of("104"), at8).orElseThrow();
 
         assertEquals(Instant.parse("2026-11-23T13:14:30Z"), raptor.get(0).arrival());
-        assertEquals(Instant.parse("2026-11-23T13:14:30Z"), dijkstra.arrival());
     }
 
     @Test
@@ -126,10 +120,8 @@ class PlannerTest {
                 "EARLY_1..S03R,101S,07:50:00,07:50:00,1\nEARLY_1..S03R,103S,08:10:00,08:10:00,2\nEARLY_1..S03R,104S,08:14:00,08:14:00,3\n");
 
         List<Journey> raptor = new RaptorPlanner(network).plan(timetable(network), Set.of("101", "103"), Set.of("104"), MONDAY_7_55);
-        Journey dijkstra = new DijkstraPlanner(network).plan(timetable(network), Set.of("101", "103"), Set.of("104"), MONDAY_7_55).orElseThrow();
 
         assertEquals(Instant.parse("2026-11-23T13:14:00Z"), raptor.get(0).arrival());
-        assertEquals(Instant.parse("2026-11-23T13:14:00Z"), dijkstra.arrival());
     }
 
     @Test
@@ -138,11 +130,9 @@ class PlannerTest {
         TransitNetwork network = buildNetwork("101,103,2,60\n103,104,2,60\n", "");
 
         List<Journey> raptor = new RaptorPlanner(network).plan(timetable(network), Set.of("101"), Set.of("104"), MONDAY_7_55);
-        Journey dijkstra = new DijkstraPlanner(network).plan(timetable(network), Set.of("101"), Set.of("104"), MONDAY_7_55).orElseThrow();
 
         assertEquals(0, raptor.get(0).rides());
         assertEquals(Instant.parse("2026-11-23T12:57:00Z"), raptor.get(0).arrival());
-        assertEquals(Instant.parse("2026-11-23T12:57:00Z"), dijkstra.arrival());
     }
 
     @Test
@@ -167,7 +157,6 @@ class PlannerTest {
         Timetable timetable = new Timetable(network, justAfter8, Duration.ofHours(2));
 
         assertTrue(new RaptorPlanner(network).plan(timetable, Set.of("101"), Set.of("104"), justAfter8).isEmpty());
-        assertTrue(new DijkstraPlanner(network).plan(timetable, Set.of("101"), Set.of("104"), justAfter8).isEmpty());
     }
 
     @Test

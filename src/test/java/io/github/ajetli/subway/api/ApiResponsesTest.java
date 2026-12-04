@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.ajetli.subway.alerts.ActivePeriod;
+import io.github.ajetli.subway.alerts.Alert;
+import io.github.ajetli.subway.alerts.AlertsUpdater.AlertsSnapshot;
 import io.github.ajetli.subway.arrivals.Arrival;
 import io.github.ajetli.subway.arrivals.TimeSource;
 import io.github.ajetli.subway.realtime.LiveFeed;
@@ -23,6 +26,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -108,6 +112,26 @@ class ApiResponsesTest {
         assertEquals("238 St", train.headsign());
         assertEquals("103S", train.nextStop().stopId());
         assertEquals(NOON.plusSeconds(150), train.nextStop().time());
+    }
+
+    @Test
+    void aStopTheTrainAlreadyPassedIsNeverItsNextStop() {
+        // MTA's list still holds 101S, which the train passed before reaching 103S.
+        List<LiveStopTime> withPassedStop = List.of(
+                new LiveStopTime("101S", NOON, NOON),
+                new LiveStopTime("103S", NOON.plusSeconds(150), NOON.plusSeconds(150)));
+        LivePosition stoppedAt238 = new LivePosition("143900_1..S03R", "1", MONDAY, "103S",
+                TrainStatus.STOPPED_AT, NOON, NOON, true);
+        LivePosition headingTo238 = new LivePosition("143900_1..S03R", "1", MONDAY, "103S",
+                TrainStatus.IN_TRANSIT_TO, NOON, NOON, true);
+        LiveTrip itsPredictions = new LiveTrip("143900_1..S03R", "1", MONDAY, true, withPassedStop);
+        TripMatcher matcher = new TripMatcher(schedule);
+
+        ApiJson.Train stopped = ApiResponses.trains(schedule, matcher, List.of(stoppedAt238), List.of(itsPredictions)).get(0);
+        ApiJson.Train moving = ApiResponses.trains(schedule, matcher, List.of(headingTo238), List.of(itsPredictions)).get(0);
+
+        assertNull(stopped.nextStop());
+        assertEquals("103S", moving.nextStop().stopId());
     }
 
     @Test
@@ -199,5 +223,25 @@ class ApiResponsesTest {
             }
         }
         throw new AssertionError("No feed " + feedName);
+    }
+
+    @Test
+    void alertsListOnlyThoseInEffectWithTheirStationsAsComplexes() {
+        Alert inEffect = new Alert("a", "Delays", "[1] delays", "", List.of("1"),
+                List.of("101", "101S", "999"), List.of(new ActivePeriod(NOON.minusSeconds(60), Instant.MAX)));
+        Alert later = new Alert("b", "Planned - Suspended", "No [1]", "", List.of("1"),
+                List.of(), List.of(new ActivePeriod(NOON.plusSeconds(3600), NOON.plusSeconds(7200))));
+        AlertsSnapshot snapshot = new AlertsSnapshot(List.of(inEffect, later), NOON);
+
+        ApiJson.Alerts body = ApiResponses.alerts(schedule, Optional.of(snapshot), NOON);
+
+        assertEquals(NOON, body.downloadedAt());
+        assertEquals(1, body.alerts().size());
+        ApiJson.Alert alert = body.alerts().get(0);
+        assertEquals("a", alert.alertId());
+        // 101 and its platform 101S are one complex. 999 isn't in the schedule.
+        assertEquals(List.of("293"), alert.complexIds());
+        assertEquals(NOON.minusSeconds(60), alert.activeSince());
+        assertNull(alert.activeUntil());
     }
 }

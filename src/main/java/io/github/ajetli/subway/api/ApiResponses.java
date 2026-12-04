@@ -1,5 +1,8 @@
 package io.github.ajetli.subway.api;
 
+import io.github.ajetli.subway.alerts.ActivePeriod;
+import io.github.ajetli.subway.alerts.Alert;
+import io.github.ajetli.subway.alerts.AlertsUpdater.AlertsSnapshot;
 import io.github.ajetli.subway.arrivals.Arrival;
 import io.github.ajetli.subway.realtime.LiveFeed;
 import io.github.ajetli.subway.realtime.LiveFeedSnapshot;
@@ -18,12 +21,16 @@ import io.github.ajetli.subway.schedule.StationComplex;
 import io.github.ajetli.subway.schedule.StationDetails;
 import io.github.ajetli.subway.schedule.Stop;
 import io.github.ajetli.subway.schedule.StopTime;
+import io.github.ajetli.subway.schedule.Trip;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -81,6 +88,57 @@ public class ApiResponses {
         }
         routes.sort(Comparator.comparing(ApiJson.Route::routeId));
         return routes;
+    }
+
+    public static List<ApiJson.Line> lines(Schedule schedule) {
+        Map<String, Set<List<String>>> pathsByRouteId = new HashMap<>();
+        for (Route route : schedule.routes()) {
+            pathsByRouteId.put(route.routeId(), new HashSet<>());
+        }
+        for (Trip trip : schedule.trips()) {
+            List<String> path = southboundPath(schedule, trip);
+            if (!path.isEmpty()) {
+                pathsByRouteId.get(trip.routeId()).add(path);
+            }
+        }
+        List<ApiJson.Line> lines = new ArrayList<>();
+        for (Route route : schedule.routes()) {
+            Set<List<String>> paths = pathsByRouteId.get(route.routeId());
+            lines.add(new ApiJson.Line(route.routeId(), withoutShortTurns(paths)));
+        }
+        lines.sort(Comparator.comparing(ApiJson.Line::routeId));
+        return List.copyOf(lines);
+    }
+
+    private static List<String> southboundPath(Schedule schedule, Trip trip) {
+        List<String> stationIds = new ArrayList<>();
+        for (StopTime stopTime : schedule.stopTimesForTrip(trip.tripId())) {
+            stationIds.add(schedule.stationIdOf(stopTime.stopId()));
+        }
+        if (trip.direction() == Direction.NORTH) {
+            Collections.reverse(stationIds);
+        }
+        return List.copyOf(stationIds);
+    }
+
+    private static List<List<String>> withoutShortTurns(Set<List<String>> paths) {
+        List<List<String>> fullPaths = new ArrayList<>();
+        for (List<String> path : paths) {
+            if (!isShortTurn(path, paths)) {
+                fullPaths.add(path);
+            }
+        }
+        fullPaths.sort(Comparator.comparing(path -> String.join(" ", path)));
+        return List.copyOf(fullPaths);
+    }
+
+    private static boolean isShortTurn(List<String> path, Set<List<String>> paths) {
+        for (List<String> otherPath : paths) {
+            if (otherPath.size() > path.size() && Collections.indexOfSubList(otherPath, path) >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static List<ApiJson.Arrival> arrivals(List<Arrival> arrivals) {
@@ -150,16 +208,29 @@ public class ApiResponses {
         return schedule.stopTimesForTrip(match.get().scheduledTrip().tripId());
     }
 
-    // A train stopped at a station still lists that station first (with its departure time), so skip it.
+    // MTA's list can still hold stops the train already passed, before the stop it reports.
+    // So start from the reported stop when the list has it: that stop is next for a moving
+    // train, and the one after it is next for a train stopped there.
     private static Optional<LiveStopTime> nextLiveStop(LivePosition position, LiveTrip liveTrip) {
-        for (LiveStopTime upcomingStop : liveTrip.upcomingStops()) {
-            boolean isStopItIsAt = position.status() == TrainStatus.STOPPED_AT
-                    && upcomingStop.stopId().equals(position.stopId());
-            if (!isStopItIsAt) {
-                return Optional.of(upcomingStop);
+        List<LiveStopTime> upcomingStops = liveTrip.upcomingStops();
+        int reportedIndex = -1;
+        for (int index = 0; index < upcomingStops.size(); index++) {
+            if (upcomingStops.get(index).stopId().equals(position.stopId())) {
+                reportedIndex = index;
+                break;
             }
         }
-        return Optional.empty();
+        int nextIndex = 0;
+        if (reportedIndex >= 0) {
+            nextIndex = reportedIndex;
+            if (position.status() == TrainStatus.STOPPED_AT) {
+                nextIndex = reportedIndex + 1;
+            }
+        }
+        if (nextIndex >= upcomingStops.size()) {
+            return Optional.empty();
+        }
+        return Optional.of(upcomingStops.get(nextIndex));
     }
 
     private static ApiJson.NextStop toNextStopJson(Schedule schedule, LiveStopTime upcomingStop,
@@ -213,6 +284,43 @@ public class ApiResponses {
             return stationId;
         }
         return station.get().name();
+    }
+
+    /** The alerts in effect at this moment, in MTA's order. */
+    public static ApiJson.Alerts alerts(Schedule schedule, Optional<AlertsSnapshot> latest, Instant now) {
+        if (latest.isEmpty()) {
+            return new ApiJson.Alerts(null, List.of());
+        }
+        List<ApiJson.Alert> inEffect = new ArrayList<>();
+        for (Alert alert : latest.get().alerts()) {
+            Optional<ActivePeriod> period = alert.periodAt(now);
+            if (period.isPresent()) {
+                inEffect.add(alertJson(schedule, alert, period.get()));
+            }
+        }
+        return new ApiJson.Alerts(latest.get().downloadedAt(), inEffect);
+    }
+
+    private static ApiJson.Alert alertJson(Schedule schedule, Alert alert, ActivePeriod period) {
+        Instant activeUntil = period.end();
+        if (period.isOpenEnded()) {
+            activeUntil = null;
+        }
+        return new ApiJson.Alert(alert.alertId(), alert.type(), alert.headline(), alert.description(),
+                alert.routeIds(), complexIdsOf(schedule, alert.stationIds()), period.start(), activeUntil);
+    }
+
+    // A station the schedule doesn't know is left out: the frontend could find no complex for it.
+    private static List<String> complexIdsOf(Schedule schedule, List<String> stationIds) {
+        Set<String> complexIds = new LinkedHashSet<>();
+        for (String stopId : stationIds) {
+            if (schedule.findStop(stopId).isEmpty()) {
+                continue;
+            }
+            String stationId = schedule.stationIdOf(stopId);
+            complexIds.add(schedule.complexIdOf(stationId));
+        }
+        return List.copyOf(complexIds);
     }
 
     /** latestSnapshots holds the newest good copy of each feed; a feed with none is missing from the map. */

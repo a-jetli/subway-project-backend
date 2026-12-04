@@ -8,6 +8,10 @@ CREATE TABLE IF NOT EXISTS schedule_versions (
     loaded_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- A SHA-256 of the downloaded files, so a refresh can skip saving a copy of the newest version.
+-- Added after the table, so it's empty for versions saved before it existed.
+ALTER TABLE schedule_versions ADD COLUMN IF NOT EXISTS content_hash TEXT;
+
 CREATE TABLE IF NOT EXISTS stops (
     version_id        BIGINT           NOT NULL REFERENCES schedule_versions ON DELETE CASCADE,
     stop_id           TEXT             NOT NULL,

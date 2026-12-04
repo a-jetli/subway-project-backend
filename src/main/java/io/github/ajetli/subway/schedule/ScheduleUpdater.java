@@ -41,12 +41,19 @@ public class ScheduleUpdater {
 
     /**
      * Downloads a new version, saves it, and switches to it, then deletes all but the newest two.
+     * If the download is the same as the newest saved version, nothing is saved: otherwise both kept versions
+     * would be copies, and the older, different one would be deleted.
      * If the download or its contents are bad, nothing is saved and the current schedule stays.
      */
     public void downloadAndSwitch() {
         // This runs on a timer. An exception that escaped would silently cancel every future run, so nothing escapes.
         try {
-            currentSchedule = downloadParseAndSave();
+            Optional<Schedule> changedSchedule = downloadAndSaveIfChanged();
+            if (changedSchedule.isEmpty()) {
+                System.out.println("Schedule unchanged since the newest saved version. Nothing saved.");
+                return;
+            }
+            currentSchedule = changedSchedule.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return;
@@ -64,14 +71,33 @@ public class ScheduleUpdater {
     private Schedule downloadParseAndSave() throws IOException, InterruptedException, SQLException {
         ScheduleFiles files = downloader.download();
         try {
-            Schedule schedule = ScheduleParser.parse(files.zipFile(), files.stationsFile());
-            String sourceFile = files.zipFile().getFileName().toString();
-            long versionId = store.saveNewVersion(schedule, sourceFile);
-            System.out.println("Saved " + sourceFile + " as schedule version " + versionId);
-            return schedule;
+            return parseAndSave(files, files.contentHash());
         } finally {
             // Saved or broken, the files aren't needed anymore: Postgres is where versions live.
             downloader.delete(files);
         }
+    }
+
+    private Optional<Schedule> downloadAndSaveIfChanged() throws IOException, InterruptedException, SQLException {
+        ScheduleFiles files = downloader.download();
+        try {
+            String contentHash = files.contentHash();
+            Optional<String> newestHash = store.findNewestContentHash();
+            boolean unchanged = newestHash.isPresent() && newestHash.get().equals(contentHash);
+            if (unchanged) {
+                return Optional.empty();
+            }
+            return Optional.of(parseAndSave(files, contentHash));
+        } finally {
+            downloader.delete(files);
+        }
+    }
+
+    private Schedule parseAndSave(ScheduleFiles files, String contentHash) throws IOException, SQLException {
+        Schedule schedule = ScheduleParser.parse(files.zipFile(), files.stationsFile());
+        String sourceFile = files.zipFile().getFileName().toString();
+        long versionId = store.saveNewVersion(schedule, sourceFile, contentHash);
+        System.out.println("Saved " + sourceFile + " as schedule version " + versionId);
+        return schedule;
     }
 }
