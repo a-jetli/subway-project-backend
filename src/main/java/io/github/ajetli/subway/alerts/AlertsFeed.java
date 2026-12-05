@@ -1,15 +1,12 @@
 package io.github.ajetli.subway.alerts;
 
+import io.github.ajetli.subway.TimedHttpRequests;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /** Downloads MTA's subway alerts. They're a separate feed from the live trains. */
 public class AlertsFeed {
@@ -32,31 +29,17 @@ public class AlertsFeed {
         this.requestTimeout = requestTimeout;
     }
 
-    public ClosedTrack downloadClosedTrack() throws IOException, InterruptedException {
-        return ClosedTrackParser.parse(downloadJson());
-    }
-
     byte[] downloadJson() throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(alertsUrl).timeout(requestTimeout).GET().build();
-        HttpResponse<byte[]> response = downloadResponse(request);
+        HttpResponse<byte[]> response = TimedHttpRequests.send(
+                httpClient,
+                request,
+                HttpResponse.BodyHandlers.ofByteArray(),
+                requestTimeout,
+                "Alerts download");
         if (response.statusCode() != 200) {
             throw new IOException("Alerts download failed with HTTP status " + response.statusCode());
         }
         return response.body();
-    }
-
-    private HttpResponse<byte[]> downloadResponse(HttpRequest request) throws IOException, InterruptedException {
-        CompletableFuture<HttpResponse<byte[]>> download = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
-        try {
-            return download.get(requestTimeout.toNanos(), TimeUnit.NANOSECONDS);
-        } catch (TimeoutException e) {
-            download.cancel(true);
-            throw new IOException("Alerts download timed out", e);
-        } catch (InterruptedException e) {
-            download.cancel(true);
-            throw e;
-        } catch (ExecutionException e) {
-            throw new IOException("Alerts download failed", e.getCause());
-        }
     }
 }

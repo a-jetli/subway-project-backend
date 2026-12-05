@@ -1,5 +1,6 @@
 package io.github.ajetli.subway.places;
 
+import io.github.ajetli.subway.TimedHttpRequests;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -10,10 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -50,7 +47,12 @@ public class NominatimClient {
                 .header("User-Agent", USER_AGENT)
                 .GET()
                 .build();
-        HttpResponse<String> response = sendRequest(request);
+        HttpResponse<String> response = TimedHttpRequests.send(
+                httpClient,
+                request,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8),
+                REQUEST_TIMEOUT,
+                "Nominatim search");
         if (response.statusCode() != 200) {
             throw new IOException("Nominatim search failed with HTTP status " + response.statusCode());
         }
@@ -60,22 +62,6 @@ public class NominatimClient {
     private URI searchUri(String query) {
         String encodedQuery = URLEncoder.encode(query, StandardCharsets.UTF_8);
         return URI.create(searchEndpoint + "?q=" + encodedQuery + FIXED_PARAMS);
-    }
-
-    private HttpResponse<String> sendRequest(HttpRequest request) throws IOException, InterruptedException {
-        CompletableFuture<HttpResponse<String>> pending =
-                httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        try {
-            return pending.get(REQUEST_TIMEOUT.toNanos(), TimeUnit.NANOSECONDS);
-        } catch (TimeoutException e) {
-            pending.cancel(true);
-            throw new IOException("Nominatim search timed out", e);
-        } catch (InterruptedException e) {
-            pending.cancel(true);
-            throw e;
-        } catch (ExecutionException e) {
-            throw new IOException("Nominatim search failed", e.getCause());
-        }
     }
 
     private static List<Place> parsePlaces(String json) throws IOException {

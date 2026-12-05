@@ -1,5 +1,6 @@
 package io.github.ajetli.subway.schedule;
 
+import io.github.ajetli.subway.TimedHttpRequests;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -12,10 +13,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * Downloads the schedule zip and MTA's stations file into a folder. The files only live there until
@@ -79,7 +76,12 @@ public class ScheduleDownloader {
                 .GET()
                 .build();
         try {
-            HttpResponse<Path> response = downloadResponse(request, file);
+            HttpResponse<Path> response = TimedHttpRequests.send(
+                    httpClient,
+                    request,
+                    HttpResponse.BodyHandlers.ofFile(file),
+                    downloadTimeout,
+                    "Download of " + url);
             if (response.statusCode() != 200) {
                 throw new IOException("Download of " + url + " failed with HTTP status " + response.statusCode());
             }
@@ -87,21 +89,6 @@ public class ScheduleDownloader {
         } catch (IOException | InterruptedException e) {
             Files.deleteIfExists(file);
             throw e;
-        }
-    }
-
-    private HttpResponse<Path> downloadResponse(HttpRequest request, Path file) throws IOException, InterruptedException {
-        CompletableFuture<HttpResponse<Path>> download = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofFile(file));
-        try {
-            return download.get(downloadTimeout.toNanos(), TimeUnit.NANOSECONDS);
-        } catch (TimeoutException e) {
-            download.cancel(true);
-            throw new IOException("Download of " + request.uri() + " timed out", e);
-        } catch (InterruptedException e) {
-            download.cancel(true);
-            throw e;
-        } catch (ExecutionException e) {
-            throw new IOException("Download of " + request.uri() + " failed", e.getCause());
         }
     }
 

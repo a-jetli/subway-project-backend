@@ -40,7 +40,7 @@ class AlertsFeedTest {
             AlertsFeed feed = new AlertsFeed(client, url, Duration.ofMillis(500));
 
             assertTimeoutPreemptively(Duration.ofSeconds(2), () ->
-                    assertThrows(IOException.class, feed::downloadClosedTrack));
+                    assertThrows(IOException.class, feed::downloadJson));
         } finally {
             releaseBody.countDown();
             server.stop(0);
