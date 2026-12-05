@@ -7,4 +7,9 @@ import java.util.List;
  * closure that forced a different answer, a long wait, or no way at all.
  */
 public record TripPlan(List<Journey> journeys, List<String> closuresAvoided) {
+
+    public TripPlan {
+        journeys = List.copyOf(journeys);
+        closuresAvoided = List.copyOf(closuresAvoided);
+    }
 }

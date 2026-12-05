@@ -23,12 +23,12 @@ public class ClosedTrackParser {
     private ClosedTrackParser() {
     }
 
-    static void addClosures(JsonNode alert, String type, String text, List<String> routeIds, List<Closure> closures) {
+    static void addClosures(JsonNode alert, String type, String text, List<String> routeIds,
+            List<ActivePeriod> activePeriods, List<Closure> closures) {
         boolean isWholeLine = WHOLE_LINE_TYPES.contains(type);
         if (!isWholeLine && !PART_LINE_TYPES.contains(type)) {
             return;
         }
-        JsonNode activePeriods = alert.path("active_period");
         for (String routeId : routeIds) {
             Map<String, Set<Direction>> closedAt = stationsListedFor(routeId, alert);
             if (!isWholeLine && closedAt.isEmpty()) {
@@ -42,9 +42,12 @@ public class ClosedTrackParser {
                 closures.add(new Closure(routeId, isWholeLine, onlyDirection, closedAt, 0, Long.MAX_VALUE, text));
                 continue;
             }
-            for (JsonNode period : activePeriods) {
-                long from = period.path("start").asLong(0);
-                long until = period.path("end").asLong(Long.MAX_VALUE);
+            for (ActivePeriod period : activePeriods) {
+                long from = period.start().getEpochSecond();
+                long until = Long.MAX_VALUE;
+                if (!period.isOpenEnded()) {
+                    until = period.end().getEpochSecond();
+                }
                 closures.add(new Closure(routeId, isWholeLine, onlyDirection, closedAt, from, until, text));
             }
         }

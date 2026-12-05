@@ -2,7 +2,6 @@ package io.github.ajetli.subway.routing;
 
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.StationComplex;
-import io.github.ajetli.subway.schedule.StopTime;
 import io.github.ajetli.subway.schedule.Transfer;
 import io.github.ajetli.subway.schedule.Trip;
 import java.util.ArrayList;
@@ -56,7 +55,7 @@ public class TransitNetwork {
         // Sorted by station sequence, so the same schedule always gives the same order and the same answers.
         Map<String, List<Trip>> tripsByStationSequence = new TreeMap<>();
         for (Trip trip : schedule.trips()) {
-            List<String> stationIds = stationSequence(trip);
+            List<String> stationIds = schedule.stationIdsForTrip(trip.tripId());
             if (stationIds.size() < 2) {
                 // A trip needs two stops to take anyone anywhere.
                 continue;
@@ -70,16 +69,8 @@ public class TransitNetwork {
             trips.add(trip);
         }
         for (List<Trip> trips : tripsByStationSequence.values()) {
-            patterns.add(new Pattern(stationSequence(trips.get(0)), trips));
+            patterns.add(new Pattern(schedule.stationIdsForTrip(trips.get(0).tripId()), trips));
         }
-    }
-
-    private List<String> stationSequence(Trip trip) {
-        List<String> stationIds = new ArrayList<>();
-        for (StopTime stopTime : schedule.stopTimesForTrip(trip.tripId())) {
-            stationIds.add(schedule.stationIdOf(stopTime.stopId()));
-        }
-        return stationIds;
     }
 
     private void indexPatternsByStation() {

@@ -10,4 +10,8 @@ import java.util.List;
  * trip ID, so matching the two is its own job.
  */
 public record LiveTrip(String tripId, String routeId, LocalDate startDate, boolean assigned, List<LiveStopTime> upcomingStops) {
+
+    public LiveTrip {
+        upcomingStops = List.copyOf(upcomingStops);
+    }
 }

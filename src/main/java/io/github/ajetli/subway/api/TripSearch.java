@@ -1,6 +1,7 @@
 package io.github.ajetli.subway.api;
 
 import io.github.ajetli.subway.alerts.ClosedTrack;
+import io.github.ajetli.subway.places.NominatimClient;
 import io.github.ajetli.subway.routing.Journey;
 import io.github.ajetli.subway.routing.Journey.Leg;
 import io.github.ajetli.subway.routing.Journey.RideStop;
@@ -26,12 +27,6 @@ import java.util.Set;
  * No HTTP here, so it's easy to test.
  */
 class TripSearch {
-
-    // The subway's area plus about 1.5 km, the same box place search uses. A point outside it is a mistake.
-    private static final double SOUTH = 40.50;
-    private static final double NORTH = 40.92;
-    private static final double WEST = -74.27;
-    private static final double EAST = -73.73;
 
     /**
      * One end of the request: what the planner needs, the complexes it covers (empty for a place),
@@ -176,7 +171,8 @@ class TripSearch {
         } catch (NumberFormatException e) {
             throw new BadRequestException(name + " must be latitude,longitude, like 40.7484,-73.9857.");
         }
-        boolean insideNewYork = latitude >= SOUTH && latitude <= NORTH && longitude >= WEST && longitude <= EAST;
+        boolean insideNewYork = latitude >= NominatimClient.SOUTH && latitude <= NominatimClient.NORTH
+                && longitude >= NominatimClient.WEST && longitude <= NominatimClient.EAST;
         if (!insideNewYork) {
             throw new BadRequestException(name + " is outside New York City.");
         }

@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -20,11 +21,19 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public class NominatimClient {
 
+    // The subway's area plus about 1.5 km, also used to reject trip ends outside NYC.
+    public static final double SOUTH = 40.50;
+    public static final double NORTH = 40.92;
+    public static final double WEST = -74.27;
+    public static final double EAST = -73.73;
+
     // Nominatim blocks default library User-Agents, so we identify this app without personal contact details.
     private static final String USER_AGENT = "subway-project-backend/0.1 (NYC subway trip planner)";
     // Viewbox bounds results to the NYC subway area; bounded=1 drops anything outside it.
     private static final String FIXED_PARAMS =
-            "&format=jsonv2&viewbox=-74.27,40.92,-73.73,40.50&bounded=1&countrycodes=us&limit=5";
+            String.format(Locale.ROOT,
+                    "&format=jsonv2&viewbox=%.2f,%.2f,%.2f,%.2f&bounded=1&countrycodes=us&limit=5",
+                    WEST, NORTH, EAST, SOUTH);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -47,15 +56,12 @@ public class NominatimClient {
                 .header("User-Agent", USER_AGENT)
                 .GET()
                 .build();
-        HttpResponse<String> response = TimedHttpRequests.send(
+        HttpResponse<String> response = TimedHttpRequests.sendExpectingOk(
                 httpClient,
                 request,
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8),
                 REQUEST_TIMEOUT,
                 "Nominatim search");
-        if (response.statusCode() != 200) {
-            throw new IOException("Nominatim search failed with HTTP status " + response.statusCode());
-        }
         return parsePlaces(response.body());
     }
 

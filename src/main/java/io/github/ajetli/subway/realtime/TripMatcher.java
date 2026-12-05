@@ -203,7 +203,7 @@ public class TripMatcher {
             possibleByTrain.add(possibleTrips(distinctCandidates, train));
         }
         removeClaimedTrips(possibleByTrain);
-        List<Trip> possible = possibleByTrain.get(trainsWithThisId.indexOf(liveTrip));
+        List<Trip> possible = possibleByTrain.get(indexOfTrain(trainsWithThisId, liveTrip));
         if (possible.size() == 1) {
             return Optional.of(possible.get(0));
         }
@@ -296,12 +296,20 @@ public class TripMatcher {
         tripsInOrder.sort(Comparator.comparingInt(trip -> scheduledSecondsAt(trip, stopId)));
         List<LiveTrip> trainsInOrder = new ArrayList<>(trainsWithThisId);
         trainsInOrder.sort(Comparator.comparing(train -> liveTimeAt(train, stopId)));
-        for (int index = 0; index < trainsInOrder.size(); index++) {
-            if (trainsInOrder.get(index) == liveTrip) {
-                return Optional.of(tripsInOrder.get(index));
+        int index = indexOfTrain(trainsInOrder, liveTrip);
+        if (index < 0) {
+            return Optional.empty();
+        }
+        return Optional.of(tripsInOrder.get(index));
+    }
+
+    private static int indexOfTrain(List<LiveTrip> trains, LiveTrip liveTrip) {
+        for (int index = 0; index < trains.size(); index++) {
+            if (trains.get(index) == liveTrip) {
+                return index;
             }
         }
-        return Optional.empty();
+        return -1;
     }
 
     private Optional<String> stopServedByAll(List<Trip> trips, List<LiveTrip> trains) {
@@ -376,21 +384,11 @@ public class TripMatcher {
      * Then the smallest tripId wins, so the same train always gets the same answer.
      */
     private Optional<Trip> pickOne(List<Trip> candidates) {
-        if (candidates.isEmpty()) {
-            return Optional.empty();
+        List<Trip> distinct = distinctTrips(candidates);
+        if (distinct.size() == 1) {
+            return Optional.of(distinct.get(0));
         }
-        Trip chosen = candidates.get(0);
-        List<StopTime> chosenStopTimes = schedule.stopTimesForTrip(chosen.tripId());
-        for (Trip candidate : candidates) {
-            List<StopTime> candidateStopTimes = schedule.stopTimesForTrip(candidate.tripId());
-            if (!sameStopsAndTimes(candidateStopTimes, chosenStopTimes)) {
-                return Optional.empty();
-            }
-            if (candidate.tripId().compareTo(chosen.tripId()) < 0) {
-                chosen = candidate;
-            }
-        }
-        return Optional.of(chosen);
+        return Optional.empty();
     }
 
     // Compares everything but the tripId, which always differs between two copies of one train.

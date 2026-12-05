@@ -2,7 +2,6 @@ package io.github.ajetli.subway.realtime;
 
 import io.github.ajetli.subway.DatabaseConfig;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -43,7 +42,7 @@ public class LivePositionStore {
 
     /** Saves all new positions from a refresh in one transaction: all of them land, or none do. */
     public void save(List<LivePosition> positions) throws SQLException {
-        try (Connection connection = connect()) {
+        try (Connection connection = databaseConfig.openConnection()) {
             connection.setAutoCommit(false);
             try (PreparedStatement statement = connection.prepareStatement(SAVE_POSITION)) {
                 for (LivePosition position : positions) {
@@ -73,7 +72,7 @@ public class LivePositionStore {
     /** Deletes trains no feed has listed since the cutoff, such as runs that finished. Returns how many. */
     public int deleteNotSeenSince(Instant cutoff) throws SQLException {
         String sql = "DELETE FROM live_train_positions WHERE seen_in_feed_at < ?";
-        try (Connection connection = connect();
+        try (Connection connection = databaseConfig.openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setObject(1, cutoff.atOffset(ZoneOffset.UTC));
             return statement.executeUpdate();
@@ -85,7 +84,7 @@ public class LivePositionStore {
         String sql = """
                 SELECT trip_id, start_date, route_id, stop_id, status, position_time, seen_in_feed_at, assigned
                 FROM live_train_positions""";
-        try (Connection connection = connect();
+        try (Connection connection = databaseConfig.openConnection();
              Statement statement = connection.createStatement();
              ResultSet rows = statement.executeQuery(sql)) {
             while (rows.next()) {
@@ -105,9 +104,5 @@ public class LivePositionStore {
                 row.getObject("position_time", OffsetDateTime.class).toInstant(),
                 row.getObject("seen_in_feed_at", OffsetDateTime.class).toInstant(),
                 row.getBoolean("assigned"));
-    }
-
-    private Connection connect() throws SQLException {
-        return DriverManager.getConnection(databaseConfig.url(), databaseConfig.user(), databaseConfig.password());
     }
 }

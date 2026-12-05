@@ -94,9 +94,7 @@ public class StationGroups {
     /** Normalizes a "+"-separated groupId by sorting its complexIds in plain string order. */
     public static String normalizeGroupId(String groupId) {
         String[] parts = groupId.split("\\+", -1);
-        List<String> sorted = new ArrayList<>(List.of(parts));
-        Collections.sort(sorted);
-        return String.join("+", sorted);
+        return groupIdOf(List.of(parts));
     }
 
     /** Every group, each as a sorted list of two or more complexIds. */

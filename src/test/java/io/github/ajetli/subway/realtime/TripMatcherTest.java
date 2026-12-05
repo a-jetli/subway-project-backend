@@ -92,6 +92,18 @@ class TripMatcherTest {
     }
 
     @Test
+    void equalLiveTripsRemainSeparateWhenPairingInOrder() {
+        LiveTrip first = live("039450_A..S", stop("103S", "11:38:30"), stop("104S", "11:44:30"));
+        LiveTrip second = live("039450_A..S", stop("103S", "11:38:30"), stop("104S", "11:44:30"));
+        assertEquals(first, second);
+
+        List<MatchedTrain> matched = matcher.matchAll(List.of(first, second));
+
+        assertEquals("SHORT-Weekday-00_039450_A..S38R", matched.get(0).match().orElseThrow().scheduledTrip().tripId());
+        assertEquals("LONG-Weekday-00_039450_A..S35R", matched.get(1).match().orElseThrow().scheduledTrip().tripId());
+    }
+
+    @Test
     void matchesALiveIdToTheEndOfAScheduleTripId() {
         TripMatch match = matcher.match(liveTrip("066400_G..N14R", "G", MONDAY)).orElseThrow();
 

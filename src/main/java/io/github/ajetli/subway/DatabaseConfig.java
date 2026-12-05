@@ -1,5 +1,8 @@
 package io.github.ajetli.subway;
 
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.Map;
 
 public record DatabaseConfig(String url, String user, String password) {
@@ -8,6 +11,10 @@ public record DatabaseConfig(String url, String user, String password) {
     private static final String LOCAL_URL = "jdbc:postgresql://localhost:5432/subway";
     private static final String LOCAL_USER = "subway";
     private static final String LOCAL_PASSWORD = "subway_local";
+
+    public Connection openConnection() throws SQLException {
+        return DriverManager.getConnection(url, user, password);
+    }
 
     public static DatabaseConfig fromEnvironment(Map<String, String> environment) {
         String url = environment.getOrDefault("SUBWAY_DB_URL", LOCAL_URL);

@@ -31,15 +31,12 @@ public class AlertsFeed {
 
     byte[] downloadJson() throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(alertsUrl).timeout(requestTimeout).GET().build();
-        HttpResponse<byte[]> response = TimedHttpRequests.send(
+        HttpResponse<byte[]> response = TimedHttpRequests.sendExpectingOk(
                 httpClient,
                 request,
                 HttpResponse.BodyHandlers.ofByteArray(),
                 requestTimeout,
                 "Alerts download");
-        if (response.statusCode() != 200) {
-            throw new IOException("Alerts download failed with HTTP status " + response.statusCode());
-        }
         return response.body();
     }
 }

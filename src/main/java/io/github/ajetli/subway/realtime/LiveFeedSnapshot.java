@@ -8,4 +8,9 @@ import java.util.List;
  * trips holds each train's predicted times. positions holds where each train was last seen.
  */
 public record LiveFeedSnapshot(LiveFeed feed, Instant feedTimestamp, List<LiveTrip> trips, List<LivePosition> positions) {
+
+    public LiveFeedSnapshot {
+        trips = List.copyOf(trips);
+        positions = List.copyOf(positions);
+    }
 }

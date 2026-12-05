@@ -2,7 +2,6 @@ package io.github.ajetli.subway.places;
 
 import io.github.ajetli.subway.DatabaseConfig;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -43,7 +42,7 @@ public class PlaceCache {
     }
 
     public Optional<List<Place>> find(String queryKey, Instant now) throws SQLException {
-        try (Connection connection = connect();
+        try (Connection connection = databaseConfig.openConnection();
              PreparedStatement statement = connection.prepareStatement(FIND_SEARCH)) {
             statement.setString(1, queryKey);
             try (ResultSet rows = statement.executeQuery()) {
@@ -63,7 +62,7 @@ public class PlaceCache {
 
     public void save(String queryKey, List<Place> places, Instant now) throws SQLException {
         String placesJson = toJson(places);
-        try (Connection connection = connect();
+        try (Connection connection = databaseConfig.openConnection();
              PreparedStatement statement = connection.prepareStatement(SAVE_SEARCH)) {
             statement.setString(1, queryKey);
             statement.setString(2, placesJson);
@@ -87,9 +86,5 @@ public class PlaceCache {
         } catch (JacksonException e) {
             throw new SQLException("Cached place search JSON could not be read", e);
         }
-    }
-
-    private Connection connect() throws SQLException {
-        return DriverManager.getConnection(databaseConfig.url(), databaseConfig.user(), databaseConfig.password());
     }
 }

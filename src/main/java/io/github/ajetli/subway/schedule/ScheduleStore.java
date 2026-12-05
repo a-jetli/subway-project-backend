@@ -3,7 +3,6 @@ package io.github.ajetli.subway.schedule;
 import io.github.ajetli.subway.DatabaseConfig;
 import java.io.IOException;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -47,7 +46,7 @@ public class ScheduleStore {
 
     /** Saves the schedule as a new version and returns its versionId. contentHash is the downloaded files' hash. */
     public long saveNewVersion(Schedule schedule, String sourceFile, String contentHash) throws SQLException, IOException {
-        try (Connection connection = connect()) {
+        try (Connection connection = databaseConfig.openConnection()) {
             connection.setAutoCommit(false);
             try {
                 long versionId = insertVersion(connection, sourceFile, contentHash);
@@ -71,7 +70,7 @@ public class ScheduleStore {
 
     /** The newest saved version, or empty if the database has none yet. */
     public Optional<Schedule> loadNewestVersion() throws SQLException {
-        try (Connection connection = connect()) {
+        try (Connection connection = databaseConfig.openConnection()) {
             Optional<Long> newestVersionId = findNewestVersionId(connection);
             if (newestVersionId.isEmpty()) {
                 return Optional.empty();
@@ -91,7 +90,7 @@ public class ScheduleStore {
                 WHERE version_id NOT IN (
                     SELECT version_id FROM schedule_versions ORDER BY version_id DESC LIMIT ?
                 )""";
-        try (Connection connection = connect();
+        try (Connection connection = databaseConfig.openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setInt(1, versionsToKeep);
             statement.executeUpdate();
@@ -101,7 +100,7 @@ public class ScheduleStore {
     /** The content hash of the newest version. Empty if there is no version, or it was saved before hashes existed. */
     public Optional<String> findNewestContentHash() throws SQLException {
         String sql = "SELECT content_hash FROM schedule_versions ORDER BY version_id DESC LIMIT 1";
-        try (Connection connection = connect();
+        try (Connection connection = databaseConfig.openConnection();
              Statement statement = connection.createStatement();
              ResultSet rows = statement.executeQuery(sql)) {
             if (!rows.next()) {
@@ -118,7 +117,7 @@ public class ScheduleStore {
                     SELECT 1 FROM shapes
                     WHERE version_id = (SELECT max(version_id) FROM schedule_versions)
                 )""";
-        try (Connection connection = connect();
+        try (Connection connection = databaseConfig.openConnection();
              Statement statement = connection.createStatement();
              ResultSet rows = statement.executeQuery(sql)) {
             rows.next();
@@ -128,7 +127,7 @@ public class ScheduleStore {
 
     public List<Long> listVersionIdsNewestFirst() throws SQLException {
         List<Long> versionIds = new ArrayList<>();
-        try (Connection connection = connect();
+        try (Connection connection = databaseConfig.openConnection();
              Statement statement = connection.createStatement();
              ResultSet rows = statement.executeQuery("SELECT version_id FROM schedule_versions ORDER BY version_id DESC")) {
             while (rows.next()) {
@@ -136,10 +135,6 @@ public class ScheduleStore {
             }
         }
         return versionIds;
-    }
-
-    private Connection connect() throws SQLException {
-        return DriverManager.getConnection(databaseConfig.url(), databaseConfig.user(), databaseConfig.password());
     }
 
     private static Optional<Long> findNewestVersionId(Connection connection) throws SQLException {

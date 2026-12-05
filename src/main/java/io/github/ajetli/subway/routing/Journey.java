@@ -13,6 +13,10 @@ import java.util.List;
  */
 public record Journey(Instant askedFor, Instant departure, Instant arrival, int rides, List<Leg> legs) {
 
+    public Journey {
+        legs = List.copyOf(legs);
+    }
+
     private static final Duration LONG_WAIT = Duration.ofMinutes(30);
 
     /**
@@ -33,6 +37,10 @@ public record Journey(Instant askedFor, Instant departure, Instant arrival, int 
             String toStationId,
             Instant arrival,
             List<RideStop> stops) {
+
+        public Leg {
+            stops = List.copyOf(stops);
+        }
     }
 
     /** One station a ride passes, and when the train is there: it leaves the first, and arrives at the rest. */

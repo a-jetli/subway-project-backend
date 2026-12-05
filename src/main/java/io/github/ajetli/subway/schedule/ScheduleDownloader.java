@@ -76,15 +76,12 @@ public class ScheduleDownloader {
                 .GET()
                 .build();
         try {
-            HttpResponse<Path> response = TimedHttpRequests.send(
+            TimedHttpRequests.sendExpectingOk(
                     httpClient,
                     request,
                     HttpResponse.BodyHandlers.ofFile(file),
                     downloadTimeout,
                     "Download of " + url);
-            if (response.statusCode() != 200) {
-                throw new IOException("Download of " + url + " failed with HTTP status " + response.statusCode());
-            }
             return file;
         } catch (IOException | InterruptedException e) {
             Files.deleteIfExists(file);

@@ -17,6 +17,12 @@ public record Alert(
         List<String> stationIds,
         List<ActivePeriod> activePeriods) {
 
+    public Alert {
+        routeIds = List.copyOf(routeIds);
+        stationIds = List.copyOf(stationIds);
+        activePeriods = List.copyOf(activePeriods);
+    }
+
     /** The period that covers this moment. Empty if the alert doesn't apply then. */
     public Optional<ActivePeriod> periodAt(Instant moment) {
         for (ActivePeriod period : activePeriods) {

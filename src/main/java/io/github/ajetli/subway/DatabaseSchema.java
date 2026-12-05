@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 
@@ -16,8 +15,7 @@ public class DatabaseSchema {
 
     public static void createTablesIfMissing(DatabaseConfig databaseConfig) throws SQLException, IOException {
         String schema = readSchemaFile();
-        try (Connection connection = DriverManager.getConnection(
-                     databaseConfig.url(), databaseConfig.user(), databaseConfig.password());
+        try (Connection connection = databaseConfig.openConnection();
              Statement statement = connection.createStatement()) {
             statement.execute(schema);
         }

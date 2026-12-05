@@ -19,6 +19,19 @@ public final class TimedHttpRequests {
     private TimedHttpRequests() {
     }
 
+    public static <T> HttpResponse<T> sendExpectingOk(
+            HttpClient httpClient,
+            HttpRequest request,
+            HttpResponse.BodyHandler<T> bodyHandler,
+            Duration timeout,
+            String description) throws IOException, InterruptedException {
+        HttpResponse<T> response = send(httpClient, request, bodyHandler, timeout, description);
+        if (response.statusCode() != 200) {
+            throw new IOException(description + " failed with HTTP status " + response.statusCode());
+        }
+        return response;
+    }
+
     public static <T> HttpResponse<T> send(
             HttpClient httpClient,
             HttpRequest request,

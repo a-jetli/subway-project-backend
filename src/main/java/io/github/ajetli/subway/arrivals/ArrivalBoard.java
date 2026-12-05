@@ -8,6 +8,7 @@ import io.github.ajetli.subway.realtime.TripMatcher;
 import io.github.ajetli.subway.schedule.Direction;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.ServiceTime;
+import io.github.ajetli.subway.schedule.ServiceTime.ServiceDay;
 import io.github.ajetli.subway.schedule.StationComplex;
 import io.github.ajetli.subway.schedule.Stop;
 import io.github.ajetli.subway.schedule.StopTime;
@@ -203,22 +204,22 @@ public class ArrivalBoard {
         LocalDate today = LocalDate.ofInstant(from, ServiceTime.NEW_YORK);
         // A trip from yesterday's service day can still be running after midnight (times past 24:00),
         // and the lookahead can reach into tomorrow's.
-        List<LocalDate> serviceDates = List.of(today.minusDays(1), today, today.plusDays(1));
+        List<ServiceDay> serviceDays = ServiceTime.serviceDaysBetween(today.minusDays(1), today.plusDays(1));
 
         for (String platformId : platformIds) {
             for (StopTime stopTime : schedule.stopTimesAtStop(platformId)) {
-                for (LocalDate serviceDate : serviceDates) {
-                    addScheduledArrival(arrivals, stopTime, serviceDate, coveredVisits, from, until);
+                for (ServiceDay serviceDay : serviceDays) {
+                    addScheduledArrival(arrivals, stopTime, serviceDay, coveredVisits, from, until);
                 }
             }
         }
     }
 
     private void addScheduledArrival(
-            List<Arrival> arrivals, StopTime stopTime, LocalDate serviceDate,
+            List<Arrival> arrivals, StopTime stopTime, ServiceDay serviceDay,
             Set<String> coveredVisits, Instant from, Instant until) {
-        Instant arrivalTime = ServiceTime.toInstant(serviceDate, stopTime.arrivalSecondsAfterMidnight());
-        Instant departureTime = ServiceTime.toInstant(serviceDate, stopTime.departureSecondsAfterMidnight());
+        Instant arrivalTime = Instant.ofEpochSecond(serviceDay.start() + stopTime.arrivalSecondsAfterMidnight());
+        Instant departureTime = Instant.ofEpochSecond(serviceDay.start() + stopTime.departureSecondsAfterMidnight());
         boolean alreadyLeft = departureTime.isBefore(from);
         boolean afterWindow = !arrivalTime.isBefore(until);
         if (alreadyLeft || afterWindow) {
@@ -228,7 +229,7 @@ public class ArrivalBoard {
             return;
         }
         Trip trip = schedule.findTrip(stopTime.tripId()).orElseThrow();
-        if (!schedule.runsOn(trip.serviceId(), serviceDate)) {
+        if (!schedule.runsOn(trip.serviceId(), serviceDay.date())) {
             return;
         }
         // Covers both a live train's own trip and MTA's duplicate copies of one trip,

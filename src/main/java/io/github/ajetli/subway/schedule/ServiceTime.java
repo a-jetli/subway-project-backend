@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Turns a schedule time (a service day plus seconds after its start) into a real moment. */
 public class ServiceTime {
@@ -11,6 +13,19 @@ public class ServiceTime {
     public static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
 
     private ServiceTime() {
+    }
+
+    /** One date and the epoch second its times count from. */
+    public record ServiceDay(LocalDate date, long start) {
+    }
+
+    public static List<ServiceDay> serviceDaysBetween(LocalDate firstDate, LocalDate lastDate) {
+        List<ServiceDay> serviceDays = new ArrayList<>();
+        for (LocalDate date = firstDate; !date.isAfter(lastDate); date = date.plusDays(1)) {
+            long start = toInstant(date, 0).getEpochSecond();
+            serviceDays.add(new ServiceDay(date, start));
+        }
+        return List.copyOf(serviceDays);
     }
 
     /**
