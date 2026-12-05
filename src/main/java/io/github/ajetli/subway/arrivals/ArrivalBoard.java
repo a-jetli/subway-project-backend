@@ -102,7 +102,7 @@ public class ArrivalBoard {
             if (alreadyLeft || afterWindow) {
                 continue;
             }
-            arrivals.add(liveArrival(liveTrip, match, liveStop.stopId(), arrivalTime));
+            arrivals.add(liveArrival(liveTrip, match, liveStop.stopId(), arrivalTime, leaveTime));
         }
     }
 
@@ -113,7 +113,8 @@ public class ArrivalBoard {
         return fallback;
     }
 
-    private Arrival liveArrival(LiveTrip liveTrip, Optional<TripMatch> match, String platformId, Instant time) {
+    private Arrival liveArrival(
+            LiveTrip liveTrip, Optional<TripMatch> match, String platformId, Instant time, Instant departureTime) {
         TimeSource source = TimeSource.LIVE;
         if (!liveTrip.assigned()) {
             source = TimeSource.UNASSIGNED;
@@ -123,13 +124,13 @@ public class ArrivalBoard {
         if (match.isEmpty()) {
             Direction direction = Direction.ofPlatform(platformId);
             return new Arrival(liveTrip.routeId(), direction, labelFor(platformId, direction), lastStopName(liveTrip),
-                    lastStationId, platformId, time, source, liveTrip.tripId(), null);
+                    lastStationId, platformId, time, departureTime, source, liveTrip.tripId(), null);
         }
         Trip scheduledTrip = match.get().scheduledTrip();
         Long delaySeconds = delayAt(scheduledTrip, liveTrip.startDate(), platformId, time);
         return new Arrival(scheduledTrip.routeId(), scheduledTrip.direction(),
                 labelFor(platformId, scheduledTrip.direction()), scheduledTrip.headsign(),
-                lastStationId, platformId, time, source, liveTrip.tripId(), delaySeconds);
+                lastStationId, platformId, time, departureTime, source, liveTrip.tripId(), delaySeconds);
     }
 
     private String labelFor(String platformId, Direction direction) {
@@ -239,7 +240,8 @@ public class ArrivalBoard {
         }
         String lastStationId = lastStationIdOf(trip.tripId());
         arrivals.add(new Arrival(trip.routeId(), trip.direction(), labelFor(stopTime.stopId(), trip.direction()),
-                trip.headsign(), lastStationId, stopTime.stopId(), arrivalTime, TimeSource.SCHEDULED, trip.tripId(), null));
+                trip.headsign(), lastStationId, stopTime.stopId(), arrivalTime, departureTime,
+                TimeSource.SCHEDULED, trip.tripId(), null));
     }
 
     private boolean isLastStop(StopTime stopTime) {

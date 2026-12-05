@@ -153,7 +153,7 @@ public class ApiResponses {
         for (Arrival arrival : arrivals) {
             response.add(new ApiJson.Arrival(arrival.routeId(), arrival.direction(), arrival.directionLabel(),
                     arrival.headsign(), arrival.lastStationId(), arrival.platformId(), arrival.time(),
-                    arrival.source(), arrival.tripId(), arrival.delaySeconds()));
+                    arrival.departureTime(), arrival.source(), arrival.tripId(), arrival.delaySeconds()));
         }
         return response;
     }

@@ -94,9 +94,9 @@ class ApiResponsesTest {
     @Test
     void arrivalsKeepTheirJsonFieldNamesAndValues() {
         Arrival liveArrival = new Arrival("1", Direction.SOUTH, "Manhattan", "South Ferry", "142", "101S",
-                NOON, TimeSource.LIVE, "live-trip", 120L);
+                NOON, NOON.plusSeconds(90), TimeSource.LIVE, "live-trip", 120L);
         Arrival scheduledArrival = new Arrival("1", Direction.SOUTH, null, "South Ferry", null, "101S",
-                NOON, TimeSource.SCHEDULED, "scheduled-trip", null);
+                NOON, NOON, TimeSource.SCHEDULED, "scheduled-trip", null);
         ApiJson.Arrivals response = new ApiJson.Arrivals("293", "Van Cortlandt Park-242 St", NOON,
                 NOON.plusSeconds(3600), ApiResponses.arrivals(List.of(liveArrival, scheduledArrival)));
         JsonMapper mapper = JsonMapper.builder().build();
@@ -106,9 +106,9 @@ class ApiResponsesTest {
                 {"complexId":"293","name":"Van Cortlandt Park-242 St",\
                 "from":"2026-11-23T17:00:00Z","until":"2026-11-23T18:00:00Z","arrivals":[\
                 {"routeId":"1","direction":"SOUTH","directionLabel":"Manhattan","headsign":"South Ferry","lastStationId":"142",\
-                "platformId":"101S","time":"2026-11-23T17:00:00Z","source":"LIVE","tripId":"live-trip","delaySeconds":120},\
+                "platformId":"101S","time":"2026-11-23T17:00:00Z","departureTime":"2026-11-23T17:01:30Z","source":"LIVE","tripId":"live-trip","delaySeconds":120},\
                 {"routeId":"1","direction":"SOUTH","directionLabel":null,"headsign":"South Ferry","lastStationId":null,\
-                "platformId":"101S","time":"2026-11-23T17:00:00Z","source":"SCHEDULED","tripId":"scheduled-trip","delaySeconds":null}]}""";
+                "platformId":"101S","time":"2026-11-23T17:00:00Z","departureTime":"2026-11-23T17:00:00Z","source":"SCHEDULED","tripId":"scheduled-trip","delaySeconds":null}]}""";
         assertEquals(expected, json);
     }
 

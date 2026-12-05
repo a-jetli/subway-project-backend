@@ -178,6 +178,7 @@ class ArrivalBoardTest {
         assertEquals(3, duringStop.size());
         assertEquals(TimeSource.LIVE, duringStop.get(0).source());
         assertEquals(Instant.parse("2026-11-23T16:04:00Z"), duringStop.get(0).time());
+        assertEquals(Instant.parse("2026-11-23T16:04:45Z"), duringStop.get(0).departureTime());
 
         Instant afterDeparture = Instant.parse("2026-11-23T16:04:46Z");
         List<Arrival> afterLeaving = board.arrivalsAt(VAN_CORTLANDT_COMPLEX, List.of(atPlatform), afterDeparture, ONE_HOUR);
@@ -206,6 +207,7 @@ class ArrivalBoardTest {
         assertEquals(1, duringStop.size());
         assertEquals(TimeSource.SCHEDULED, duringStop.get(0).source());
         assertEquals(Instant.parse("2026-11-23T13:00:00Z"), duringStop.get(0).time());
+        assertEquals(Instant.parse("2026-11-23T13:02:00Z"), duringStop.get(0).departureTime());
 
         Instant afterDeparture = Instant.parse("2026-11-23T13:02:01Z");
         List<Arrival> afterLeaving = dwellBoard.arrivalsAt(VAN_CORTLANDT_COMPLEX, List.of(), afterDeparture, ONE_HOUR);

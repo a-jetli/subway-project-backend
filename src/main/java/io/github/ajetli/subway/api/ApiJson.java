@@ -64,6 +64,7 @@ public final class ApiJson {
             String lastStationId,
             String platformId,
             Instant time,
+            Instant departureTime,
             TimeSource source,
             String tripId,
             Long delaySeconds) {
