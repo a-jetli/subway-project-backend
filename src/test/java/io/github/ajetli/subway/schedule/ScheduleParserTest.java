@@ -35,6 +35,8 @@ class ScheduleParserTest {
         assertEquals(1, schedule.calendarCount());
         assertEquals(1, schedule.serviceChangeCount());
         assertEquals(1, schedule.transferCount());
+        assertEquals(1, schedule.shapeCount());
+        assertEquals(5, schedule.shapePointCount());
     }
 
     @Test
@@ -58,6 +60,22 @@ class ScheduleParserTest {
         Trip trip = schedule.findTrip("LATE_NIGHT_1..S03R").orElseThrow();
 
         assertEquals(Direction.SOUTH, trip.direction());
+        assertEquals("1..S03R", trip.shapeId());
+    }
+
+    @Test
+    void returnsShapePointsInSequenceOrderAndAllowsEmptyTripShapeId() throws Exception {
+        Map<String, String> files = TestScheduleZip.validFiles();
+        files.put("trips.txt", files.get("trips.txt") + "1,NO_SHAPE_TRIP,Weekday,South Ferry,1,\n");
+        Path zip = TestScheduleZip.write(tempFolder.resolve("shapes-order.zip"), files);
+
+        Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        List<ShapePoint> points = schedule.shapePoints("1..S03R");
+
+        assertEquals(5, points.size());
+        assertEquals(0, points.get(0).sequence());
+        assertEquals(4, points.get(4).sequence());
+        assertEquals(null, schedule.findTrip("NO_SHAPE_TRIP").orElseThrow().shapeId());
     }
 
     @Test

@@ -21,6 +21,7 @@ import io.github.ajetli.subway.schedule.StationComplex;
 import io.github.ajetli.subway.schedule.StationDetails;
 import io.github.ajetli.subway.schedule.Stop;
 import io.github.ajetli.subway.schedule.StopTime;
+import io.github.ajetli.subway.schedule.TrackCurve;
 import io.github.ajetli.subway.schedule.Trip;
 import java.time.Duration;
 import java.time.Instant;
@@ -63,7 +64,7 @@ public class ApiResponses {
             stations.add(station);
             complexRouteIds.addAll(station.routeIds());
         }
-        return new ApiJson.Complex(complex.complexId(), complex.name(),
+        return new ApiJson.Complex(complex.complexId(), schedule.groupIdOf(complex.complexId()), complex.name(),
                 complex.latitude(), complex.longitude(), complexRouteIds, stations);
     }
 
@@ -96,7 +97,7 @@ public class ApiResponses {
             pathsByRouteId.put(route.routeId(), new HashSet<>());
         }
         for (Trip trip : schedule.trips()) {
-            List<String> path = southboundPath(schedule, trip);
+            List<String> path = schedule.southboundPath(trip);
             if (!path.isEmpty()) {
                 pathsByRouteId.get(trip.routeId()).add(path);
             }
@@ -110,15 +111,21 @@ public class ApiResponses {
         return List.copyOf(lines);
     }
 
-    private static List<String> southboundPath(Schedule schedule, Trip trip) {
-        List<String> stationIds = new ArrayList<>();
-        for (StopTime stopTime : schedule.stopTimesForTrip(trip.tripId())) {
-            stationIds.add(schedule.stationIdOf(stopTime.stopId()));
+    public static List<ApiJson.Track> tracks(Schedule schedule) {
+        List<ApiJson.Track> tracks = new ArrayList<>();
+        for (TrackCurve curve : schedule.trackCurves()) {
+            List<String> stationIds = List.of(curve.firstStationId(), curve.secondStationId());
+            List<List<Double>> points = new ArrayList<>();
+            for (TrackCurve.Point point : curve.points()) {
+                points.add(List.of(roundToFiveDecimals(point.latitude()), roundToFiveDecimals(point.longitude())));
+            }
+            tracks.add(new ApiJson.Track(stationIds, List.copyOf(points)));
         }
-        if (trip.direction() == Direction.NORTH) {
-            Collections.reverse(stationIds);
-        }
-        return List.copyOf(stationIds);
+        return List.copyOf(tracks);
+    }
+
+    private static double roundToFiveDecimals(double value) {
+        return Math.round(value * 100_000.0) / 100_000.0;
     }
 
     private static List<List<String>> withoutShortTurns(Set<List<String>> paths) {
@@ -145,8 +152,8 @@ public class ApiResponses {
         List<ApiJson.Arrival> response = new ArrayList<>();
         for (Arrival arrival : arrivals) {
             response.add(new ApiJson.Arrival(arrival.routeId(), arrival.direction(), arrival.directionLabel(),
-                    arrival.headsign(), arrival.platformId(), arrival.time(), arrival.source(),
-                    arrival.tripId(), arrival.delaySeconds()));
+                    arrival.headsign(), arrival.lastStationId(), arrival.platformId(), arrival.time(),
+                    arrival.source(), arrival.tripId(), arrival.delaySeconds()));
         }
         return response;
     }

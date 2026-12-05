@@ -50,6 +50,15 @@ public class TestScheduleZip {
                 from_stop_id,to_stop_id,transfer_type,min_transfer_time
                 101,101,2,180
                 """);
+        // Rows are out of sequence order on purpose, copied from MTA's real 1..S03R between 101 and 103.
+        files.put("shapes.txt", """
+                shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon
+                1..S03R,4,40.884667,-73.900870
+                1..S03R,0,40.889248,-73.898583
+                1..S03R,2,40.886309,-73.900041
+                1..S03R,1,40.887195,-73.899616
+                1..S03R,3,40.884928,-73.900730
+                """);
         return files;
     }
 
@@ -60,7 +69,6 @@ public class TestScheduleZip {
             103,294,238 St,Van Cortlandt,Manhattan
             """;
 
-    /** Writes STATIONS_CSV into the folder and returns its path. */
     public static Path writeStations(Path folder) throws IOException {
         return Files.writeString(folder.resolve("stations.csv"), STATIONS_CSV);
     }

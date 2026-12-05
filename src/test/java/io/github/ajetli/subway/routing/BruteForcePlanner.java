@@ -103,7 +103,10 @@ class BruteForcePlanner {
         return stops;
     }
 
-    /** One answer per number of trains that arrives sooner than any smaller number can. */
+    /**
+     * One answer per number of trains that arrives sooner than any smaller number can. Every answer takes at least
+     * one train, even when the rider could walk or is already there.
+     */
     List<Answer> plan(Set<String> origins, Set<String> destinations, Instant departure, long latestFirstDeparture) {
         Map<String, Long> ready = new HashMap<>();
         for (String origin : origins) {
@@ -112,14 +115,7 @@ class BruteForcePlanner {
         }
         List<Answer> answers = new ArrayList<>();
         long best = NEVER;
-        for (String destination : destinations) {
-            best = Math.min(best, ready.getOrDefault(destination, NEVER));
-        }
-        if (best != NEVER) {
-            answers.add(new Answer(0, best));
-        }
-        boolean alreadyThere = best == departure.getEpochSecond() && destinations.stream().anyMatch(origins::contains);
-        for (int rides = 1; rides <= MAX_RIDES && !alreadyThere; rides++) {
+        for (int rides = 1; rides <= MAX_RIDES; rides++) {
             Map<String, Long> readyNext = new HashMap<>(ready);
             long bestThisRound = best;
             for (List<Stop> train : trains) {

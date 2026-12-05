@@ -29,6 +29,18 @@ class CsvRow {
         return values.get(index);
     }
 
+    /** Empty string when the file doesn't have this column at all (GTFS leaves some columns optional). */
+    String getOptional(String columnName) throws MalformedScheduleException {
+        Integer index = columnIndexes.get(columnName);
+        if (index == null) {
+            return "";
+        }
+        if (index >= values.size()) {
+            throw new MalformedScheduleException(location() + " has too few values");
+        }
+        return values.get(index);
+    }
+
     int getInt(String columnName) throws MalformedScheduleException {
         String value = get(columnName);
         try {

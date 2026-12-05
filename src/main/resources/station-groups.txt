@@ -1,0 +1,18 @@
+# Station complexes that riders treat as one station, even though MTA keeps them separate with no free transfer.
+# Search shows each group as one station, and a trip from a group starts on whichever member line is fastest.
+#
+# Format: one group per line, two or more complexIds separated by single spaces, then an optional # comment.
+# Find complexIds with /api/stations. Restart the app to load a change.
+#
+# Rule (owner, 2026-12-05): merge only when a rider would call it one station with a separate entrance per
+# line: a shared hub, one intersection, or a passage outside fare control. A shared name or a short distance
+# is not enough. Each line below was checked by two research agents against Wikipedia and MTA sources.
+#
+# Kept separate on purpose:
+# - 50 St (316 1, 162 C E): 196 m apart with a limited-hours passage through 1633 Broadway, but on
+#   different avenues, like 23 St. https://en.wikipedia.org/wiki/50th_Street_station_(IND_lines)
+# - The other 49 shared names (23 St, 86 St, Canal St, ...): different avenues, neighborhoods, or boroughs.
+
+164 318 # 34 St-Penn Station: A C E at 8 Av and 1 2 3 at 7 Av, joined through Penn Station's concourses. https://en.wikipedia.org/wiki/New_York_Penn_Station
+22 329 # Rector St: N R W and 1, entrances face each other across Greenwich St, 49 m apart. https://en.wikipedia.org/wiki/Rector_Street_station_(IRT_Broadway%E2%80%93Seventh_Avenue_Line)#Exits
+333 413 # Wall St: 2 3 on William St and 4 5 on Broadway, joined through 28 Liberty on weekdays. https://en.wikipedia.org/wiki/Wall_Street_station_(IRT_Broadway%E2%80%93Seventh_Avenue_Line)#Exits

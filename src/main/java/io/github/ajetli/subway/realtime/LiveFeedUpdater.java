@@ -36,7 +36,7 @@ public class LiveFeedUpdater {
     private final Duration requestTimeout;
     private final LivePositionStore positionStore;
 
-    // The timer thread writes here while the four API request threads read.
+    // The timer thread writes here while the API request threads read.
     private final Map<LiveFeed, LiveFeedSnapshot> latestSnapshots = new ConcurrentHashMap<>();
 
     public LiveFeedUpdater(HttpClient httpClient, LivePositionStore positionStore) {

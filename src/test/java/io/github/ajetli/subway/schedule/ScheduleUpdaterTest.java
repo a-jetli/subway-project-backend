@@ -35,7 +35,7 @@ class ScheduleUpdaterTest {
         database = TestDatabase.create();
         server = new FakeScheduleServer();
         server.respondWith(200, TestScheduleZip.toBytes(TestScheduleZip.validFiles()));
-        store = new ScheduleStore(database.config());
+        store = new ScheduleStore(database.config(), StationGroups.empty());
         ScheduleDownloader downloader = server.downloaderInto(downloadFolder);
         updater = new ScheduleUpdater(downloader, store);
     }
@@ -118,8 +118,43 @@ class ScheduleUpdaterTest {
     }
 
     @Test
+    void startupDownloadsAFreshScheduleWhenTheNewestSavedVersionHasNoShapes() throws Exception {
+        updater.loadAtStartup();
+        // Simulate an older saved version created before the shapes table existed.
+        database.execute("DELETE FROM shapes");
+        assertFalse(store.newestVersionHasShapes());
+
+        ScheduleUpdater restartedUpdater = new ScheduleUpdater(server.downloaderInto(downloadFolder), store);
+        restartedUpdater.loadAtStartup();
+
+        assertEquals(2, server.requestCount());
+        assertEquals(2, store.listVersionIdsNewestFirst().size());
+        assertTrue(store.newestVersionHasShapes());
+        assertEquals(5, restartedUpdater.currentSchedule().shapePointCount());
+    }
+
+    @Test
+    void refreshDoesNotSkipMatchingHashWhenTheNewestSavedVersionHasNoShapes() throws Exception {
+        updater.loadAtStartup();
+        // Same content hash as what the server still returns, but with no shapes rows.
+        database.execute("DELETE FROM shapes");
+        assertFalse(store.newestVersionHasShapes());
+
+        updater.downloadAndSwitch();
+
+        assertEquals(2, store.listVersionIdsNewestFirst().size());
+        assertTrue(store.newestVersionHasShapes());
+        assertEquals(5, updater.currentSchedule().shapePointCount());
+
+        // Now that the newest version has shapes, an identical download is skipped again.
+        List<Long> versionsAfterUpgrade = store.listVersionIdsNewestFirst();
+        updater.downloadAndSwitch();
+        assertEquals(versionsAfterUpgrade, store.listVersionIdsNewestFirst());
+    }
+
+    @Test
     void aFailedCleanupLogsThatTheSwitchAlreadyHappened() throws Exception {
-        ScheduleStore failingDeleteStore = new ScheduleStore(database.config()) {
+        ScheduleStore failingDeleteStore = new ScheduleStore(database.config(), StationGroups.empty()) {
             @Override
             public void deleteAllButNewest(int versionsToKeep) throws SQLException {
                 throw new SQLException("delete failed");

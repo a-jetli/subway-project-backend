@@ -8,12 +8,16 @@ import io.github.ajetli.subway.DatabaseConfig;
 import io.github.ajetli.subway.TestDatabase;
 import io.github.ajetli.subway.alerts.AlertsFeed;
 import io.github.ajetli.subway.alerts.AlertsUpdater;
+import io.github.ajetli.subway.places.Place;
+import io.github.ajetli.subway.places.PlaceCache;
+import io.github.ajetli.subway.places.PlaceSearch;
 import io.github.ajetli.subway.realtime.LiveFeedUpdater;
 import io.github.ajetli.subway.realtime.LivePosition;
 import io.github.ajetli.subway.realtime.LivePositionStore;
 import io.github.ajetli.subway.realtime.TrainStatus;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.ScheduleParser;
+import io.github.ajetli.subway.schedule.StationGroups;
 import io.github.ajetli.subway.schedule.TestScheduleZip;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -23,6 +27,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -52,6 +57,7 @@ class ApiServerTest {
     private LivePositionStore positionStore;
     private ApiServer server;
     private Schedule schedule;
+    private PlaceCache placeCache;
 
     @BeforeEach
     void startServer() throws Exception {
@@ -60,7 +66,10 @@ class ApiServerTest {
         database = TestDatabase.create();
         positionStore = new LivePositionStore(database.config());
         LiveFeedUpdater liveFeedUpdater = new LiveFeedUpdater(client, positionStore);
-        server = new ApiServer(0, () -> schedule, liveFeedUpdater, positionStore, noAlertsYet());
+        placeCache = new PlaceCache(database.config());
+        // No Nominatim: place search answers only from the cache, so no test ever reaches OpenStreetMap.
+        server = new ApiServer(0, () -> schedule, liveFeedUpdater, positionStore, noAlertsYet(),
+                new PlaceSearch(null, placeCache));
         server.start();
     }
 
@@ -84,6 +93,65 @@ class ApiServerTest {
         JsonNode complexes = jsonMapper.readTree(response.body());
         assertEquals(2, complexes.size());
         assertEquals("294", complexes.get(0).get("complexId").asString());
+        assertEquals("294", complexes.get(0).get("groupId").asString());
+    }
+
+    @Test
+    void groupedComplexesExposeGroupIdAndAcceptItInTrips() throws Exception {
+        Map<String, String> files = TestScheduleZip.validFiles();
+        files.put("stops.txt", """
+                stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station
+                A28,34 St-Penn Station,40.752287,-73.993391,1,
+                A28N,34 St-Penn Station,40.752287,-73.993391,,A28
+                128,34 St-Penn Station,40.750373,-73.991057,1,
+                128N,34 St-Penn Station,40.750373,-73.991057,,128
+                127,Times Sq-42 St,40.75529,-73.987495,1,
+                127N,Times Sq-42 St,40.75529,-73.987495,,127
+                """);
+        files.put("trips.txt", """
+                route_id,trip_id,service_id,trip_headsign,direction_id,shape_id
+                1,PENN_TO_TIMES_SQ,Weekday,Van Cortlandt,0,
+                """);
+        files.put("stop_times.txt", """
+                trip_id,stop_id,arrival_time,departure_time,stop_sequence
+                PENN_TO_TIMES_SQ,128N,23:59:00,23:59:00,1
+                PENN_TO_TIMES_SQ,127N,24:01:30,24:01:30,2
+                """);
+        files.put("transfers.txt", "from_stop_id,to_stop_id,transfer_type,min_transfer_time\n");
+        files.put("shapes.txt", "shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon\n");
+        Path zip = TestScheduleZip.write(tempFolder.resolve("penn-server.zip"), files);
+        Path stationsFile = Files.writeString(tempFolder.resolve("penn-server.csv"), """
+                GTFS Stop ID,Complex ID,North Direction Label,South Direction Label
+                A28,164,Uptown,Downtown
+                128,318,Uptown,Downtown
+                127,611,Uptown,Downtown
+                """);
+        schedule = ScheduleParser.parse(zip, stationsFile, StationGroups.loadDefault());
+
+        HttpResponse<String> stationsResponse = get("/api/stations");
+        assertEquals(200, stationsResponse.statusCode());
+        JsonNode complexes = jsonMapper.readTree(stationsResponse.body());
+        assertEquals(3, complexes.size());
+        int groupedCount = 0;
+        for (JsonNode complex : complexes) {
+            String complexId = complex.get("complexId").asString();
+            String groupId = complex.get("groupId").asString();
+            if (complexId.equals("164") || complexId.equals("318")) {
+                assertEquals("164+318", groupId);
+                groupedCount++;
+            } else {
+                assertEquals(complexId, groupId);
+            }
+        }
+        assertEquals(2, groupedCount);
+
+        HttpResponse<String> tripsResponse = get("/api/trips?from=164%2B318&to=611&leaveAt=" + MONDAY_11_PM);
+        assertEquals(200, tripsResponse.statusCode());
+        JsonNode journeys = jsonMapper.readTree(tripsResponse.body()).get("journeys");
+        assertEquals(1, journeys.size());
+        JsonNode ride = journeys.get(0).get("legs").get(0);
+        assertEquals("318", ride.get("from").get("complexId").asString());
+        assertEquals("611", ride.get("to").get("complexId").asString());
     }
 
     @Test
@@ -111,12 +179,132 @@ class ApiServerTest {
     }
 
     @Test
+    void tracksComeBackRoundedWithStationEndpointsAndFollowTheCurrentSchedule() throws Exception {
+        HttpResponse<String> response = get("/api/tracks");
+
+        assertEquals(200, response.statusCode());
+        assertEquals("*", response.headers().firstValue("Access-Control-Allow-Origin").orElseThrow());
+        assertEquals("application/json; charset=utf-8", response.headers().firstValue("Content-Type").orElseThrow());
+        JsonNode tracks = jsonMapper.readTree(response.body());
+        assertEquals(1, tracks.size());
+        JsonNode track = tracks.get(0);
+        assertEquals("[\"101\",\"103\"]", track.get("stationIds").toString());
+        JsonNode points = track.get("points");
+        assertTrue(points.size() >= 2);
+        assertEquals("[40.88925,-73.89858]", points.get(0).toString());
+        assertEquals("[40.88467,-73.90087]", points.get(points.size() - 1).toString());
+
+        Map<String, String> withoutShapes = TestScheduleZip.validFiles();
+        withoutShapes.put("shapes.txt", "shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon\n");
+        Path zip = TestScheduleZip.write(tempFolder.resolve("no-shapes.zip"), withoutShapes);
+        schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+
+        assertEquals("[]", get("/api/tracks").body());
+    }
+
+    @Test
     void arrivalsForAKnownComplex() throws Exception {
         HttpResponse<String> response = get("/api/stations/293/arrivals");
 
         assertEquals(200, response.statusCode());
         JsonNode body = jsonMapper.readTree(response.body());
         assertEquals("Van Cortlandt Park-242 St", body.get("name").asString());
+    }
+
+    // 11 PM Monday Nov 30 2026 in New York. The test schedule's only train leaves 101 at 11:59 PM.
+    private static final String MONDAY_11_PM = "2026-12-01T04:00:00Z";
+
+    @Test
+    void aTripBetweenTwoStationsListsTheRideAndItsStops() throws Exception {
+        HttpResponse<String> response = get("/api/trips?from=293&to=294&leaveAt=" + MONDAY_11_PM);
+
+        assertEquals(200, response.statusCode());
+        JsonNode journey = jsonMapper.readTree(response.body()).get("journeys").get(0);
+        assertEquals(1, journey.get("rides").asInt());
+        JsonNode ride = journey.get("legs").get(0);
+        assertEquals("RIDE", ride.get("type").asString());
+        assertEquals("1", ride.get("routeId").asString());
+        assertEquals("Manhattan", ride.get("directionLabel").asString());
+        assertEquals("293", ride.get("from").get("complexId").asString());
+        assertEquals("294", ride.get("stops").get(1).get("complexId").asString());
+        assertEquals("2026-12-01T05:01:30Z", journey.get("arrival").asString());
+    }
+
+    @Test
+    void aTripFromAPlaceStartsWithAWalkFromThatPlace() throws Exception {
+        // About 300 m north of Van Cortlandt Park-242 St (101), so about 845 m from 238 St (294): too far to just walk.
+        HttpResponse<String> response = get("/api/trips?from=40.89177,-73.89732&to=294&leaveAt=" + MONDAY_11_PM);
+
+        assertEquals(200, response.statusCode());
+        JsonNode legs = jsonMapper.readTree(response.body()).get("journeys").get(0).get("legs");
+        JsonNode walk = legs.get(0);
+        assertEquals("WALK", walk.get("type").asString());
+        assertTrue(walk.get("from").get("stationId").isNull());
+        assertEquals(40.89177, walk.get("from").get("latitude").asDouble());
+        assertEquals("101", walk.get("to").get("stationId").asString());
+        assertEquals("RIDE", legs.get(1).get("type").asString());
+    }
+
+    @Test
+    void aPlaceWithinAWalkOfTheOtherEndIsToldToWalk() throws Exception {
+        // About 520 m from 238 St (294).
+        HttpResponse<String> response = get("/api/trips?from=40.8888,-73.8981&to=294&leaveAt=" + MONDAY_11_PM);
+
+        assertEquals(400, response.statusCode());
+        assertEquals("from and to are close enough to walk.", jsonMapper.readTree(response.body()).get("error").asString());
+    }
+
+    @Test
+    void twoStationsCloseTogetherStillGetATrip() throws Exception {
+        // 101 and 103 are about 545 m apart, one stop on the 1.
+        assertEquals(200, get("/api/trips?from=293&to=294&leaveAt=" + MONDAY_11_PM).statusCode());
+    }
+
+    @Test
+    void tripRequestsTheServerCantAnswerAre400WithAReason() throws Exception {
+        List<String> badRequests = List.of(
+                "/api/trips?from=293",
+                "/api/trips?from=nope&to=294",
+                "/api/trips?from=293&to=293",
+                "/api/trips?from=40.8888,-73.8981&to=40.8888,-73.8981",
+                "/api/trips?from=40.8888,-73.8981&to=294",
+                "/api/trips?from=51.5072,-0.1276&to=294",
+                "/api/trips?from=north,south&to=294",
+                "/api/trips?from=293&to=294&leaveAt=tonight");
+
+        for (String path : badRequests) {
+            HttpResponse<String> response = get(path);
+            assertEquals(400, response.statusCode(), path);
+            assertFalse(jsonMapper.readTree(response.body()).get("error").asString().isBlank(), path);
+        }
+    }
+
+    @Test
+    void aPlaceSearchAnswersFromTheCache() throws Exception {
+        Place empireState = new Place("Empire State Building", "Empire State Building, 350, 5th Avenue, Manhattan", 40.7484, -73.9857);
+        placeCache.save("empire state building", List.of(empireState), Instant.now());
+
+        HttpResponse<String> response = get("/api/places?q=Empire+State%20Building");
+
+        assertEquals(200, response.statusCode());
+        JsonNode place = jsonMapper.readTree(response.body()).get("places").get(0);
+        assertEquals("Empire State Building", place.get("name").asString());
+        assertEquals(40.7484, place.get("latitude").asDouble());
+    }
+
+    @Test
+    void aPlaceSearchThatCantReachNominatimIs503() throws Exception {
+        HttpResponse<String> response = get("/api/places?q=somewhere+not+cached");
+
+        assertEquals(503, response.statusCode());
+        assertEquals("Place search is turned off.", jsonMapper.readTree(response.body()).get("error").asString());
+    }
+
+    @Test
+    void aPlaceSearchWithNoTextOrTooMuchIs400() throws Exception {
+        assertEquals(400, get("/api/places").statusCode());
+        assertEquals(400, get("/api/places?q=+++").statusCode());
+        assertEquals(400, get("/api/places?q=" + "a".repeat(201)).statusCode());
     }
 
     @Test
@@ -148,7 +336,7 @@ class ApiServerTest {
         Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), TestScheduleZip.validFiles());
         Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
         ApiServer serverWithoutDatabase = new ApiServer(0, () -> schedule, new LiveFeedUpdater(client, downStore), downStore,
-                noAlertsYet());
+                noAlertsYet(), null);
         serverWithoutDatabase.start();
         try {
             HttpResponse<String> response = client.send(HttpRequest.newBuilder(
@@ -185,7 +373,7 @@ class ApiServerTest {
                 throw new IllegalStateException(exception);
             }
             return schedule;
-        }, new LiveFeedUpdater(client, positionStore), positionStore, noAlertsYet());
+        }, new LiveFeedUpdater(client, positionStore), positionStore, noAlertsYet(), null);
         concurrentServer.start();
         URI routesUri = URI.create("http://127.0.0.1:" + concurrentServer.port() + "/api/routes");
         var blockedResponse = client.sendAsync(HttpRequest.newBuilder(routesUri).build(),

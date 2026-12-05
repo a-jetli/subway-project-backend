@@ -4,11 +4,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
-/** Keeps MTA's newest alerts in memory. A failed download keeps the previous ones. */
+/** Keeps MTA's newest alerts, and the track they close, in memory. A failed download keeps the previous ones. */
 public class AlertsUpdater {
 
-    /** One good download: every alert in it, and when it arrived. */
-    public record AlertsSnapshot(List<Alert> alerts, Instant downloadedAt) {
+    /** One good download: every alert in it, the track those alerts close, and when it arrived. */
+    public record AlertsSnapshot(List<Alert> alerts, ClosedTrack closedTrack, Instant downloadedAt) {
     }
 
     private final AlertsFeed feed;
@@ -28,8 +28,10 @@ public class AlertsUpdater {
     public void refresh() {
         // This runs on a timer. An exception that escaped would silently cancel every future run, so nothing escapes.
         try {
-            List<Alert> alerts = feed.downloadAlerts();
-            latest = new AlertsSnapshot(alerts, Instant.now());
+            byte[] json = feed.downloadJson();
+            List<Alert> alerts = AlertParser.parse(json);
+            ClosedTrack closedTrack = ClosedTrackParser.parse(json);
+            latest = new AlertsSnapshot(alerts, closedTrack, Instant.now());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {

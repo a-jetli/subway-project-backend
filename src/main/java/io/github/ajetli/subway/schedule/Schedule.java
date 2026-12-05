@@ -30,13 +30,17 @@ public class Schedule {
     private final List<ServiceChange> serviceChanges;
     private final List<Transfer> transfers;
     private final Map<String, StationDetails> detailsByStationId;
+    private final Map<String, List<ShapePoint>> shapePointsByShapeId;
 
     // Built once here from the maps above, so lookups by station or stop don't scan every row.
     private final Map<String, List<Stop>> platformsByStationId = new HashMap<>();
     private final Map<String, List<StopTime>> stopTimesByStopId = new HashMap<>();
     private final Map<String, Set<String>> routeIdsByStationId = new HashMap<>();
     private final Map<String, StationComplex> complexesById = new HashMap<>();
+    private final Map<String, String> groupIdByComplexId = new HashMap<>();
+    private final Map<String, List<StationComplex>> complexesByGroupId = new HashMap<>();
     private final Map<String, Map<LocalDate, ServiceChangeType>> serviceChangesByServiceId = new HashMap<>();
+    private final List<TrackCurve> trackCurves;
 
     Schedule(
             Map<String, Stop> stopsById,
@@ -46,7 +50,9 @@ public class Schedule {
             Map<String, ServiceCalendar> calendarsByServiceId,
             List<ServiceChange> serviceChanges,
             List<Transfer> transfers,
-            Map<String, StationDetails> detailsByStationId) {
+            Map<String, StationDetails> detailsByStationId,
+            Map<String, List<ShapePoint>> shapePointsByShapeId,
+            StationGroups stationGroups) {
         this.stopsById = stopsById;
         this.routesById = routesById;
         this.tripsById = tripsById;
@@ -55,12 +61,16 @@ public class Schedule {
         this.serviceChanges = serviceChanges;
         this.transfers = transfers;
         this.detailsByStationId = detailsByStationId;
+        this.shapePointsByShapeId = shapePointsByShapeId;
         indexServiceChanges();
         sortEachTripByStopSequence();
+        sortEachShapeBySequence();
         groupPlatformsByStation();
         groupStopTimesByStop();
         collectRoutesAtEachStation();
         buildComplexes();
+        buildStationGroups(stationGroups);
+        this.trackCurves = TrackCurves.from(this);
     }
 
     private void indexServiceChanges() {
@@ -79,6 +89,12 @@ public class Schedule {
     private void sortEachTripByStopSequence() {
         for (List<StopTime> stopTimes : stopTimesByTripId.values()) {
             stopTimes.sort(Comparator.comparingInt(StopTime::stopSequence));
+        }
+    }
+
+    private void sortEachShapeBySequence() {
+        for (List<ShapePoint> shapePoints : shapePointsByShapeId.values()) {
+            shapePoints.sort(Comparator.comparingInt(ShapePoint::sequence));
         }
     }
 
@@ -152,6 +168,31 @@ public class Schedule {
         }
     }
 
+    private void buildStationGroups(StationGroups stationGroups) {
+        for (List<String> complexIds : stationGroups.groups()) {
+            String groupId = StationGroups.groupIdOf(complexIds);
+            List<String> missingComplexIds = new ArrayList<>();
+            List<StationComplex> members = new ArrayList<>();
+            for (String complexId : complexIds) {
+                StationComplex complex = complexesById.get(complexId);
+                if (complex == null) {
+                    missingComplexIds.add(complexId);
+                } else {
+                    members.add(complex);
+                }
+            }
+            if (!missingComplexIds.isEmpty()) {
+                System.err.println("Warning: skipping station group " + groupId
+                        + ", complexId(s) missing from schedule: " + String.join(", ", missingComplexIds));
+                continue;
+            }
+            complexesByGroupId.put(groupId, List.copyOf(members));
+            for (String complexId : complexIds) {
+                groupIdByComplexId.put(complexId, groupId);
+            }
+        }
+    }
+
     private static StationComplex toComplex(String complexId, List<Stop> stations) {
         stations.sort(Comparator.comparing(Stop::stopId));
         Set<String> names = new LinkedHashSet<>();
@@ -208,6 +249,40 @@ public class Schedule {
         return Collections.unmodifiableList(stopTimes);
     }
 
+    /** The parent station IDs a trip visits, in travel order. */
+    public List<String> stationIdsForTrip(String tripId) {
+        List<String> stationIds = new ArrayList<>();
+        for (StopTime stopTime : stopTimesForTrip(tripId)) {
+            stationIds.add(stationIdOf(stopTime.stopId()));
+        }
+        return List.copyOf(stationIds);
+    }
+
+    /** The parent station IDs a trip visits, always ordered southbound (northbound trips are reversed). */
+    public List<String> southboundPath(Trip trip) {
+        List<String> stationIds = new ArrayList<>(stationIdsForTrip(trip.tripId()));
+        if (trip.direction() == Direction.NORTH) {
+            Collections.reverse(stationIds);
+        }
+        return List.copyOf(stationIds);
+    }
+
+    /** Every shape ID stored with this schedule, read-only. */
+    public Set<String> shapeIds() {
+        return Collections.unmodifiableSet(shapePointsByShapeId.keySet());
+    }
+
+    /** The shape's points in sequence order. Empty if the shape doesn't exist. */
+    public List<ShapePoint> shapePoints(String shapeId) {
+        List<ShapePoint> shapePoints = shapePointsByShapeId.getOrDefault(shapeId, List.of());
+        return Collections.unmodifiableList(shapePoints);
+    }
+
+    /** Simplified track curves computed from this schedule's shapes, one per neighboring station pair. */
+    public List<TrackCurve> trackCurves() {
+        return trackCurves;
+    }
+
     /** Every scheduled visit to one platform, on every service day, in no particular order. */
     public List<StopTime> stopTimesAtStop(String stopId) {
         List<StopTime> stopTimes = stopTimesByStopId.getOrDefault(stopId, List.of());
@@ -242,6 +317,26 @@ public class Schedule {
 
     public Optional<StationComplex> findComplex(String complexId) {
         return Optional.ofNullable(complexesById.get(complexId));
+    }
+
+    /**
+     * The station group ID for a complex. A grouped complex gets its group's complexIds sorted in plain
+     * string order and joined with "+", such as "164+318". An ungrouped complex gets its own complexId.
+     */
+    public String groupIdOf(String complexId) {
+        return groupIdByComplexId.getOrDefault(complexId, complexId);
+    }
+
+    /**
+     * The complexes in a known multi-complex station group, such as "164+318" or "318+164".
+     * Empty if groupId is not a known group.
+     */
+    public Optional<List<StationComplex>> findGroup(String groupId) {
+        if (!groupId.contains("+")) {
+            return Optional.empty();
+        }
+        String normalized = StationGroups.normalizeGroupId(groupId);
+        return Optional.ofNullable(complexesByGroupId.get(normalized));
     }
 
     /** Every route that stops at the station on any day, in ID order. Empty for an unknown station. */
@@ -328,5 +423,17 @@ public class Schedule {
 
     public int complexCount() {
         return complexesById.size();
+    }
+
+    public int shapeCount() {
+        return shapePointsByShapeId.size();
+    }
+
+    public int shapePointCount() {
+        int total = 0;
+        for (List<ShapePoint> shapePoints : shapePointsByShapeId.values()) {
+            total += shapePoints.size();
+        }
+        return total;
     }
 }

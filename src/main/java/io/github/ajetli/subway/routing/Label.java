@@ -6,6 +6,7 @@ import io.github.ajetli.subway.routing.Timetable.Run;
  * One step of a journey a planner is building: how it reached a station, at what time, and the step before.
  * Following previous back to the START label gives the whole journey in reverse.
  *
+ * @param stationId   null for the rider's own place, when a trip starts or ends at an address instead of a station
  * @param time        epoch seconds: when the train pulls in (RIDE), when the walk ends (WALK), or when the
  *                    rider is ready to board after changing platforms (CHANGE)
  * @param run         RIDE only: the train ridden, boarded at boardIndex and left at alightIndex
@@ -13,11 +14,11 @@ import io.github.ajetli.subway.routing.Timetable.Run;
 record Label(Kind kind, String stationId, long time, Label previous, Run run, int boardIndex, int alightIndex) {
 
     enum Kind {
-        /** Standing at an origin station at the departure time. */
+        /** Standing at an origin station, or the origin place, at the departure time. */
         START,
         /** Rode a train here. */
         RIDE,
-        /** Walked here from the previous label's station. */
+        /** Walked here from the previous label's station or place. */
         WALK,
         /** Changed platforms inside the previous label's station, ready to board another train. */
         CHANGE

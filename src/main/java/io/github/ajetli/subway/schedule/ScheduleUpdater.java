@@ -27,15 +27,17 @@ public class ScheduleUpdater {
         return currentSchedule;
     }
 
-    /** Loads the newest version from Postgres. Downloads and saves one first only if Postgres has none. */
+    /** Loads the newest version from Postgres. Downloads a fresh one if Postgres has none or it has no shapes. */
     public void loadAtStartup() throws IOException, InterruptedException, SQLException {
-        Optional<Schedule> storedSchedule = store.loadNewestVersion();
-        if (storedSchedule.isPresent()) {
-            currentSchedule = storedSchedule.get();
-            System.out.println("Loaded the newest schedule version from Postgres.");
-            return;
+        if (store.newestVersionHasShapes()) {
+            Optional<Schedule> storedSchedule = store.loadNewestVersion();
+            if (storedSchedule.isPresent()) {
+                currentSchedule = storedSchedule.get();
+                System.out.println("Loaded the newest schedule version from Postgres.");
+                return;
+            }
         }
-        System.out.println("Postgres has no schedule yet. Downloading one.");
+        System.out.println("Postgres has no schedule with shapes yet. Downloading one.");
         currentSchedule = downloadParseAndSave();
     }
 
@@ -83,7 +85,10 @@ public class ScheduleUpdater {
         try {
             String contentHash = files.contentHash();
             Optional<String> newestHash = store.findNewestContentHash();
-            boolean unchanged = newestHash.isPresent() && newestHash.get().equals(contentHash);
+            // Do not skip an identical hash if the newest saved version was saved before shapes existed.
+            boolean unchanged = newestHash.isPresent()
+                    && newestHash.get().equals(contentHash)
+                    && store.newestVersionHasShapes();
             if (unchanged) {
                 return Optional.empty();
             }
@@ -94,7 +99,7 @@ public class ScheduleUpdater {
     }
 
     private Schedule parseAndSave(ScheduleFiles files, String contentHash) throws IOException, SQLException {
-        Schedule schedule = ScheduleParser.parse(files.zipFile(), files.stationsFile());
+        Schedule schedule = ScheduleParser.parse(files.zipFile(), files.stationsFile(), store.stationGroups());
         String sourceFile = files.zipFile().getFileName().toString();
         long versionId = store.saveNewVersion(schedule, sourceFile, contentHash);
         System.out.println("Saved " + sourceFile + " as schedule version " + versionId);

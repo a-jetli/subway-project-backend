@@ -9,8 +9,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
 
 /**
  * RAPTOR (Round-Based Public Transit Optimized Router, Delling, Pajor and Werneck, 2012).
@@ -19,6 +17,9 @@ import java.util.TreeSet;
  * each station can be reached. Round 2 boards again wherever round 1 improved a station, and so on.
  * After round k it knows the earliest arrival using at most k trains, so it returns one journey for each
  * number of rides that arrives sooner than fewer rides could: "no transfers, 8:31" and "one transfer, 8:24".
+ *
+ * Every journey takes at least one train. This is a transit app, so walking the whole way is never an answer
+ * (owner, 2026-12-04), even when it would be faster.
  */
 public class RaptorPlanner {
 
@@ -32,27 +33,18 @@ public class RaptorPlanner {
         this.journeyBuilder = new JourneyBuilder(network.schedule());
     }
 
-    /** Journeys from any origin station to any destination station, fewest rides first. Empty if none is found. */
-    public List<Journey> plan(Timetable timetable, Set<String> originStationIds, Set<String> destinationStationIds,
-                              Instant departure) {
-        return plan(timetable, originStationIds, destinationStationIds, departure, 0);
+    /** Journeys from the origin to the destination, fewest rides first. Empty if none is found. */
+    public List<Journey> plan(Timetable timetable, TripEnd origin, TripEnd destination, Instant departure) {
+        return plan(timetable, origin, destination, departure, 0);
     }
 
     /** The same, but only using changes between trains that leave this many seconds to spare. */
-    List<Journey> plan(Timetable timetable, Set<String> originStationIds, Set<String> destinationStationIds,
-                       Instant askedFor, int spareSeconds) {
+    List<Journey> plan(Timetable timetable, TripEnd origin, TripEnd destination, Instant askedFor, int spareSeconds) {
         Instant departure = Timetable.roundUpToWholeSecond(askedFor);
-        Search search = new Search(timetable, destinationStationIds, spareSeconds);
-        search.startAt(originStationIds, departure.getEpochSecond());
+        Search search = new Search(timetable, destination, spareSeconds);
+        search.startAt(origin, departure.getEpochSecond());
 
         List<Journey> journeys = new ArrayList<>();
-        if (search.bestAtDestination != null) {
-            journeys.add(journeyBuilder.build(search.bestAtDestination, departure));
-        }
-        if (search.isAlreadyAtDestination()) {
-            return journeys;
-        }
-        // Walking there is one option. A train may still be faster, so the search goes on.
         for (int round = 1; round <= MAX_RIDES && search.hasStationsToScan(); round++) {
             Label bestArrival = search.runRound();
             if (bestArrival != null) {
@@ -66,7 +58,7 @@ public class RaptorPlanner {
     private class Search {
 
         private final Timetable timetable;
-        private final Set<String> destinationStationIds;
+        private final TripEnd destination;
         private final int spareSeconds;
         // Best label so far at each station for being ready to board a train (after a change or a walk).
         private final Map<String, Label> bestReady = new HashMap<>();
@@ -77,29 +69,33 @@ public class RaptorPlanner {
         private Map<String, Label> readyFromLastRound = new LinkedHashMap<>();
         private Label bestAtDestination;
 
-        Search(Timetable timetable, Set<String> destinationStationIds, int spareSeconds) {
+        Search(Timetable timetable, TripEnd destination, int spareSeconds) {
             this.timetable = timetable;
-            this.destinationStationIds = destinationStationIds;
+            this.destination = destination;
             this.spareSeconds = spareSeconds;
         }
 
-        void startAt(Set<String> originStationIds, long departure) {
-            for (String stationId : new TreeSet<>(originStationIds)) {
-                Label start = Label.start(stationId, departure);
-                improveReady(start, readyFromLastRound);
-                if (destinationStationIds.contains(stationId)) {
-                    bestAtDestination = start;
+        /**
+         * From a place, the rider walks only to the stations the place lists. Walking on through a transfer passage
+         * would reach stations past the 800 m the owner set, as a second walk in a row.
+         */
+        void startAt(TripEnd origin, long departure) {
+            if (origin.atPlace()) {
+                Label place = Label.start(null, departure);
+                for (String stationId : origin.stationIds()) {
+                    long atStation = departure + origin.walkSeconds(stationId);
+                    improveReady(Label.walk(stationId, atStation, place), readyFromLastRound);
                 }
+                return;
+            }
+            for (String stationId : origin.stationIds()) {
+                improveReady(Label.start(stationId, departure), readyFromLastRound);
             }
             Map<String, Label> walkedTo = new LinkedHashMap<>();
             for (Label start : readyFromLastRound.values()) {
                 walkFrom(start, 0, walkedTo);
             }
             readyFromLastRound.putAll(walkedTo);
-        }
-
-        boolean isAlreadyAtDestination() {
-            return bestAtDestination != null && bestAtDestination.kind() == Label.Kind.START;
         }
 
         boolean hasStationsToScan() {
@@ -201,7 +197,10 @@ public class RaptorPlanner {
         private void walkFrom(Label arrival, int spareSecondsAfter, Map<String, Label> readyThisRound) {
             for (Walk walk : network.walksFrom(arrival.stationId())) {
                 Label walked = Label.walk(walk.toStationId(), arrival.time() + walk.seconds(), arrival);
-                reachDestination(walked);
+                // To a place, the walk out starts where the train stops, not after a transfer passage (see startAt).
+                if (!destination.atPlace()) {
+                    reachDestination(walked);
+                }
                 // A walk ends at the platform, so without spare time the rider can board right away.
                 Label ready = walked;
                 if (spareSecondsAfter > 0) {
@@ -212,11 +211,20 @@ public class RaptorPlanner {
         }
 
         private void reachDestination(Label arrival) {
-            if (!destinationStationIds.contains(arrival.stationId())) {
+            if (!destination.includes(arrival.stationId())) {
                 return;
             }
-            if (bestAtDestination == null || arrival.time() < bestAtDestination.time()) {
-                bestAtDestination = arrival;
+            // Checked after the station, since counting rides follows the whole chain of labels.
+            if (arrival.rideCount() == 0) {
+                return;
+            }
+            Label end = arrival;
+            if (destination.atPlace()) {
+                long atPlace = arrival.time() + destination.walkSeconds(arrival.stationId());
+                end = Label.walk(null, atPlace, arrival);
+            }
+            if (bestAtDestination == null || end.time() < bestAtDestination.time()) {
+                bestAtDestination = end;
             }
         }
 

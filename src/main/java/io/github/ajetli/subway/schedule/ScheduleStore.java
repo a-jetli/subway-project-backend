@@ -30,9 +30,19 @@ public class ScheduleStore {
     private static final int FETCH_SIZE = 10_000;
 
     private final DatabaseConfig databaseConfig;
+    private final StationGroups stationGroups;
 
     public ScheduleStore(DatabaseConfig databaseConfig) {
+        this(databaseConfig, StationGroups.loadDefault());
+    }
+
+    public ScheduleStore(DatabaseConfig databaseConfig, StationGroups stationGroups) {
         this.databaseConfig = databaseConfig;
+        this.stationGroups = stationGroups;
+    }
+
+    StationGroups stationGroups() {
+        return stationGroups;
     }
 
     /** Saves the schedule as a new version and returns its versionId. contentHash is the downloaded files' hash. */
@@ -49,6 +59,7 @@ public class ScheduleStore {
                 copyServiceChanges(connection, versionId, schedule);
                 copyTransfers(connection, versionId, schedule);
                 copyStationDetails(connection, versionId, schedule);
+                copyShapes(connection, versionId, schedule);
                 connection.commit();
                 return versionId;
             } catch (SQLException | IOException e) {
@@ -67,7 +78,7 @@ public class ScheduleStore {
             }
             // Turning off auto-commit is what lets the driver fetch rows in batches (FETCH_SIZE).
             connection.setAutoCommit(false);
-            Schedule schedule = loadVersion(connection, newestVersionId.get());
+            Schedule schedule = loadVersion(connection, newestVersionId.get(), stationGroups);
             connection.commit();
             return Optional.of(schedule);
         }
@@ -97,6 +108,21 @@ public class ScheduleStore {
                 return Optional.empty();
             }
             return Optional.ofNullable(rows.getString("content_hash"));
+        }
+    }
+
+    /** Whether the newest saved version has any rows in shapes. False if there is no version yet. */
+    public boolean newestVersionHasShapes() throws SQLException {
+        String sql = """
+                SELECT EXISTS (
+                    SELECT 1 FROM shapes
+                    WHERE version_id = (SELECT max(version_id) FROM schedule_versions)
+                )""";
+        try (Connection connection = connect();
+             Statement statement = connection.createStatement();
+             ResultSet rows = statement.executeQuery(sql)) {
+            rows.next();
+            return rows.getBoolean(1);
         }
     }
 
@@ -171,7 +197,7 @@ public class ScheduleStore {
     }
 
     private static void copyTrips(Connection connection, long versionId, Schedule schedule) throws SQLException, IOException {
-        String table = "trips (version_id, trip_id, route_id, service_id, headsign, direction)";
+        String table = "trips (version_id, trip_id, route_id, service_id, headsign, direction, shape_id)";
         try (CopyRowWriter rows = new CopyRowWriter(connection, table)) {
             for (Trip trip : schedule.trips()) {
                 rows.number(versionId);
@@ -180,6 +206,7 @@ public class ScheduleStore {
                 rows.text(trip.serviceId());
                 rows.text(trip.headsign());
                 rows.text(trip.direction().name());
+                rows.text(trip.shapeId());
                 rows.endRow();
             }
         }
@@ -265,7 +292,25 @@ public class ScheduleStore {
         }
     }
 
-    private static Schedule loadVersion(Connection connection, long versionId) throws SQLException {
+    private static void copyShapes(Connection connection, long versionId, Schedule schedule)
+            throws SQLException, IOException {
+        String table = "shapes (version_id, shape_id, sequence, latitude, longitude)";
+        try (CopyRowWriter rows = new CopyRowWriter(connection, table)) {
+            for (String shapeId : schedule.shapeIds()) {
+                for (ShapePoint point : schedule.shapePoints(shapeId)) {
+                    rows.number(versionId);
+                    rows.text(shapeId);
+                    rows.number(point.sequence());
+                    rows.number(point.latitude());
+                    rows.number(point.longitude());
+                    rows.endRow();
+                }
+            }
+        }
+    }
+
+    private static Schedule loadVersion(Connection connection, long versionId, StationGroups stationGroups)
+            throws SQLException {
         Map<String, Stop> stopsById = loadStops(connection, versionId);
         Map<String, Route> routesById = loadRoutes(connection, versionId);
         Map<String, Trip> tripsById = loadTrips(connection, versionId);
@@ -274,8 +319,10 @@ public class ScheduleStore {
         List<ServiceChange> serviceChanges = loadServiceChanges(connection, versionId);
         List<Transfer> transfers = loadTransfers(connection, versionId);
         Map<String, StationDetails> detailsByStationId = loadStationDetails(connection, versionId);
+        Map<String, List<ShapePoint>> shapePointsByShapeId = loadShapes(connection, versionId);
         return new Schedule(stopsById, routesById, tripsById, stopTimesByTripId,
-                calendarsByServiceId, serviceChanges, transfers, detailsByStationId);
+                calendarsByServiceId, serviceChanges, transfers, detailsByStationId, shapePointsByShapeId,
+                stationGroups);
     }
 
     private static ResultSet selectVersionRows(PreparedStatement statement, long versionId) throws SQLException {
@@ -322,7 +369,7 @@ public class ScheduleStore {
 
     private static Map<String, Trip> loadTrips(Connection connection, long versionId) throws SQLException {
         Map<String, Trip> tripsById = new HashMap<>();
-        String sql = "SELECT trip_id, route_id, service_id, headsign, direction FROM trips WHERE version_id = ?";
+        String sql = "SELECT trip_id, route_id, service_id, headsign, direction, shape_id FROM trips WHERE version_id = ?";
         try (PreparedStatement statement = connection.prepareStatement(sql);
              ResultSet rows = selectVersionRows(statement, versionId)) {
             while (rows.next()) {
@@ -331,7 +378,8 @@ public class ScheduleStore {
                         rows.getString("route_id"),
                         rows.getString("service_id"),
                         rows.getString("headsign"),
-                        Direction.valueOf(rows.getString("direction")));
+                        Direction.valueOf(rows.getString("direction")),
+                        rows.getString("shape_id"));
                 tripsById.put(trip.tripId(), trip);
             }
         }
@@ -445,5 +493,27 @@ public class ScheduleStore {
             }
         }
         return detailsByStationId;
+    }
+
+    private static Map<String, List<ShapePoint>> loadShapes(Connection connection, long versionId) throws SQLException {
+        Map<String, List<ShapePoint>> shapePointsByShapeId = new HashMap<>();
+        String sql = "SELECT shape_id, sequence, latitude, longitude FROM shapes WHERE version_id = ?";
+        try (PreparedStatement statement = connection.prepareStatement(sql);
+             ResultSet rows = selectVersionRows(statement, versionId)) {
+            while (rows.next()) {
+                String shapeId = rows.getString("shape_id");
+                ShapePoint point = new ShapePoint(
+                        rows.getInt("sequence"),
+                        rows.getDouble("latitude"),
+                        rows.getDouble("longitude"));
+                List<ShapePoint> points = shapePointsByShapeId.get(shapeId);
+                if (points == null) {
+                    points = new ArrayList<>();
+                    shapePointsByShapeId.put(shapeId, points);
+                }
+                points.add(point);
+            }
+        }
+        return shapePointsByShapeId;
     }
 }

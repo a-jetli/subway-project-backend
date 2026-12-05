@@ -51,7 +51,7 @@ class RandomNetworkTest {
             long windowEnd = MONDAY_10_50_PM.plus(Duration.ofHours(5)).getEpochSecond();
 
             List<BruteForcePlanner.Answer> expected = bruteForce.plan(origins, destinations, MONDAY_10_50_PM, windowEnd);
-            TripPlan plan = new TripPlanner(network).plan(origins, destinations, MONDAY_10_50_PM, ClosedTrack.NONE);
+            TripPlan plan = new TripPlanner(network).plan(TripEnd.stations(origins), TripEnd.stations(destinations), MONDAY_10_50_PM, ClosedTrack.NONE);
 
             if (expected.isEmpty()) {
                 continue;
@@ -90,7 +90,7 @@ class RandomNetworkTest {
             long windowEnd = departure.plus(WINDOW).getEpochSecond();
 
             List<BruteForcePlanner.Answer> expected = bruteForce.plan(origins, destinations, departure, windowEnd);
-            List<Journey> journeys = new RaptorPlanner(network).plan(timetable, origins, destinations, departure);
+            List<Journey> journeys = new RaptorPlanner(network).plan(timetable, TripEnd.stations(origins), TripEnd.stations(destinations), departure);
 
             List<BruteForcePlanner.Answer> actual = new ArrayList<>();
             for (Journey journey : journeys) {

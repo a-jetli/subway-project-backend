@@ -3,12 +3,16 @@ package io.github.ajetli.subway;
 import io.github.ajetli.subway.alerts.AlertsFeed;
 import io.github.ajetli.subway.alerts.AlertsUpdater;
 import io.github.ajetli.subway.api.ApiServer;
+import io.github.ajetli.subway.places.NominatimClient;
+import io.github.ajetli.subway.places.PlaceCache;
+import io.github.ajetli.subway.places.PlaceSearch;
 import io.github.ajetli.subway.realtime.LiveFeedUpdater;
 import io.github.ajetli.subway.realtime.LivePositionStore;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.ScheduleDownloader;
 import io.github.ajetli.subway.schedule.ScheduleStore;
 import io.github.ajetli.subway.schedule.ScheduleUpdater;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -24,6 +28,7 @@ public class Main {
     private static final int LIVE_REFRESH_SECONDS = 15;
     private static final int ALERTS_REFRESH_SECONDS = 60;
     private static final int API_PORT = 8080;
+    private static final String NOMINATIM_URL = "https://nominatim.openstreetmap.org";
 
     public static void main(String[] args) throws Exception {
         HttpClient httpClient = HttpClient.newBuilder()
@@ -56,8 +61,9 @@ public class Main {
         AlertsUpdater alertsUpdater = new AlertsUpdater(new AlertsFeed(httpClient));
 
         // Bind the API port before starting background work, so a taken port leaves no timer running.
+        PlaceSearch placeSearch = new PlaceSearch(nominatimFromEnvironment(httpClient), new PlaceCache(databaseConfig));
         ApiServer apiServer = new ApiServer(API_PORT, scheduleUpdater::currentSchedule, liveFeedUpdater, livePositionStore,
-                alertsUpdater);
+                alertsUpdater, placeSearch);
         apiServer.start();
         System.out.println("API ready at http://localhost:" + API_PORT + "/api/stations");
 
@@ -66,6 +72,19 @@ public class Main {
         // timer.scheduleWithFixedDelay(scheduleUpdater::downloadAndSwitch, 1, 1, TimeUnit.HOURS);
         timer.scheduleWithFixedDelay(liveFeedUpdater::refreshAllFeeds, 0, LIVE_REFRESH_SECONDS, TimeUnit.SECONDS);
         timer.scheduleWithFixedDelay(alertsUpdater::refresh, 0, ALERTS_REFRESH_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /**
+     * OpenStreetMap can ask us to stop using Nominatim at any time. SUBWAY_NOMINATIM_URL set to an empty value turns
+     * it off, leaving only cached searches; set to another address, it uses that server instead. Null means off.
+     */
+    private static NominatimClient nominatimFromEnvironment(HttpClient httpClient) {
+        String url = System.getenv().getOrDefault("SUBWAY_NOMINATIM_URL", NOMINATIM_URL);
+        if (url.isBlank()) {
+            System.out.println("Place search: Nominatim is off (SUBWAY_NOMINATIM_URL is empty), cached searches only");
+            return null;
+        }
+        return new NominatimClient(httpClient, URI.create(url));
     }
 
     private static void printScheduleSummary(Schedule schedule) {
@@ -77,6 +96,7 @@ public class Main {
                 + schedule.calendarCount() + " calendars, "
                 + schedule.serviceChangeCount() + " service changes, "
                 + schedule.transferCount() + " transfers, "
-                + schedule.complexCount() + " station complexes");
+                + schedule.complexCount() + " station complexes, "
+                + schedule.shapeCount() + " shapes (" + schedule.trackCurves().size() + " track curves)");
     }
 }

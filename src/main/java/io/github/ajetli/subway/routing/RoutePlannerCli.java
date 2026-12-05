@@ -25,7 +25,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * THROWAWAY: a terminal trip planner for checking RAPTOR by hand before the trip planner goes into
@@ -108,7 +107,7 @@ public class RoutePlannerCli {
         System.out.println("  timetable: " + timetable.runCount() + " runs in " + millisSince(timetableStart) + " ms");
 
         long raptorStart = System.nanoTime();
-        List<Journey> raptorJourneys = raptor.plan(timetable, stationIds(from), stationIds(to), departure);
+        List<Journey> raptorJourneys = raptor.plan(timetable, tripEnd(from), tripEnd(to), departure);
         long raptorMillis = millisSince(raptorStart);
 
         System.out.println("  RAPTOR (" + raptorMillis + " ms): " + raptorJourneys.size() + " option(s)");
@@ -120,7 +119,7 @@ public class RoutePlannerCli {
 
     /** The plan a rider would get: around closures, leaving as late as possible. */
     private void printPlan(StationComplex from, StationComplex to, Instant departure) {
-        TripPlan plan = tripPlanner.plan(stationIds(from), stationIds(to), departure, closedTrack);
+        TripPlan plan = tripPlanner.plan(tripEnd(from), tripEnd(to), departure, closedTrack);
         System.out.println("  What the rider gets:");
         for (String headline : plan.closuresAvoided()) {
             System.out.println("    closed, so avoided: " + headline);
@@ -191,8 +190,8 @@ public class RoutePlannerCli {
         return Optional.empty();
     }
 
-    private static Set<String> stationIds(StationComplex complex) {
-        return new HashSet<>(complex.stationIds());
+    private static TripEnd tripEnd(StationComplex complex) {
+        return TripEnd.stations(new HashSet<>(complex.stationIds()));
     }
 
     private static long millisSince(long startNanos) {

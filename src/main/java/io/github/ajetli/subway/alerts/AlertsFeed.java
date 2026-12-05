@@ -6,7 +6,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -37,11 +36,7 @@ public class AlertsFeed {
         return ClosedTrackParser.parse(downloadJson());
     }
 
-    public List<Alert> downloadAlerts() throws IOException, InterruptedException {
-        return AlertParser.parse(downloadJson());
-    }
-
-    private byte[] downloadJson() throws IOException, InterruptedException {
+    byte[] downloadJson() throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(alertsUrl).timeout(requestTimeout).GET().build();
         HttpResponse<byte[]> response = downloadResponse(request);
         if (response.statusCode() != 200) {

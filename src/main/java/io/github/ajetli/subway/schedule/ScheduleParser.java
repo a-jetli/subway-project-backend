@@ -23,7 +23,12 @@ public class ScheduleParser {
     private ScheduleParser() {
     }
 
+    /** Parses a schedule with no station groups. Use the three-argument overload to apply station groups. */
     public static Schedule parse(Path zipPath, Path stationsFile) throws IOException {
+        return parse(zipPath, stationsFile, StationGroups.empty());
+    }
+
+    public static Schedule parse(Path zipPath, Path stationsFile, StationGroups stationGroups) throws IOException {
         try (ZipFile zip = new ZipFile(zipPath.toFile())) {
             Map<String, Stop> stopsById = readStops(zip);
             Map<String, Route> routesById = readRoutes(zip);
@@ -33,12 +38,14 @@ public class ScheduleParser {
             List<ServiceChange> serviceChanges = readServiceChanges(zip);
             List<Transfer> transfers = readTransfers(zip, stopsById);
             Map<String, StationDetails> detailsByStationId = readStationDetails(stationsFile, stopsById);
+            Map<String, List<ShapePoint>> shapePointsByShapeId = readShapes(zip);
 
             if (tripsById.isEmpty() || stopTimesByTripId.isEmpty()) {
                 throw new MalformedScheduleException("The schedule has no trips");
             }
             return new Schedule(stopsById, routesById, tripsById, stopTimesByTripId,
-                    calendarsByServiceId, serviceChanges, transfers, detailsByStationId);
+                    calendarsByServiceId, serviceChanges, transfers, detailsByStationId, shapePointsByShapeId,
+                    stationGroups);
         }
     }
 
@@ -91,12 +98,17 @@ public class ScheduleParser {
                 if (!routesById.containsKey(routeId)) {
                     throw new MalformedScheduleException(row.location() + ": unknown route_id " + routeId);
                 }
+                String shapeId = row.getOptional("shape_id");
+                if (shapeId.isEmpty()) {
+                    shapeId = null;
+                }
                 Trip trip = new Trip(
                         row.get("trip_id"),
                         routeId,
                         row.get("service_id"),
                         row.get("trip_headsign"),
-                        Direction.fromGtfsDirectionId(row.get("direction_id")));
+                        Direction.fromGtfsDirectionId(row.get("direction_id")),
+                        shapeId);
                 tripsById.put(trip.tripId(), trip);
                 row = reader.readRow();
             }
@@ -227,6 +239,28 @@ public class ScheduleParser {
             }
         }
         return detailsByStationId;
+    }
+
+    private static Map<String, List<ShapePoint>> readShapes(ZipFile zip) throws IOException {
+        Map<String, List<ShapePoint>> shapePointsByShapeId = new HashMap<>();
+        try (CsvFileReader reader = new CsvFileReader(zip, "shapes.txt")) {
+            CsvRow row = reader.readRow();
+            while (row != null) {
+                String shapeId = row.get("shape_id");
+                ShapePoint point = new ShapePoint(
+                        row.getInt("shape_pt_sequence"),
+                        row.getDouble("shape_pt_lat"),
+                        row.getDouble("shape_pt_lon"));
+                List<ShapePoint> points = shapePointsByShapeId.get(shapeId);
+                if (points == null) {
+                    points = new ArrayList<>();
+                    shapePointsByShapeId.put(shapeId, points);
+                }
+                points.add(point);
+                row = reader.readRow();
+            }
+        }
+        return shapePointsByShapeId;
     }
 
     /** Turns a GTFS time like "25:30:00" into seconds: 25 * 3600 + 30 * 60 + 0. */

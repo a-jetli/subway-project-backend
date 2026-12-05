@@ -56,6 +56,10 @@ public class TestDatabase implements AutoCloseable {
         }
     }
 
+    public void execute(String sql) throws SQLException {
+        execute(config, sql);
+    }
+
     @Override
     public void close() throws SQLException {
         execute(localConfig, "DROP SCHEMA " + schemaName + " CASCADE");

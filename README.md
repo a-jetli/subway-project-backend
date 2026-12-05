@@ -43,12 +43,17 @@ The database tests need the Postgres from `docker compose up -d`. Without it the
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/stations` | every station complex |
+| `GET /api/stations` | every station complex, with its `groupId` |
 | `GET /api/stations/{complexId}/arrivals` | trains due at one complex in the next hour, live times over scheduled |
 | `GET /api/routes` | every line, with its colors |
 | `GET /api/lines` | every line's ordered station paths, including express patterns and branches, in the southbound direction |
+| `GET /api/tracks` | one simplified track curve per pair of neighboring stations that has a shape, ordered as in `/api/lines` |
 | `GET /api/trains` | where every live train was last seen, with the timetable times around its next stop |
 | `GET /api/status` | how old each live feed is |
 | `GET /api/alerts` | MTA's service alerts in effect now, with their lines and stations |
+| `GET /api/places?q=` | up to 5 places matching typed text, through OpenStreetMap's Nominatim, cached. Call it only when the rider submits, never while typing (Nominatim's rules) |
+| `GET /api/trips?from=&to=&leaveAt=` | ways to get from one station or place to another, around closed track. `from` and `to` are a `complexId`, a `groupId` (like `164+318`), or `latitude,longitude`; `leaveAt` (optional) is a time like `2026-12-04T18:30:00Z` |
 
 Responses are gzipped when the client asks for it, as browsers do. With curl, add `--compressed`.
+
+Place search uses https://nominatim.openstreetmap.org. Set `SUBWAY_NOMINATIM_URL` to use another Nominatim server, or set it empty to turn place search off; cached searches still answer. Search results © OpenStreetMap contributors.

@@ -3,8 +3,13 @@ package io.github.ajetli.subway.api;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.github.ajetli.subway.alerts.AlertsUpdater;
+import io.github.ajetli.subway.alerts.AlertsUpdater.AlertsSnapshot;
+import io.github.ajetli.subway.alerts.ClosedTrack;
 import io.github.ajetli.subway.arrivals.Arrival;
 import io.github.ajetli.subway.arrivals.ArrivalBoard;
+import io.github.ajetli.subway.places.Place;
+import io.github.ajetli.subway.places.PlaceSearch;
+import io.github.ajetli.subway.places.PlaceSearchUnavailableException;
 import io.github.ajetli.subway.realtime.LiveFeedUpdater;
 import io.github.ajetli.subway.realtime.LivePosition;
 import io.github.ajetli.subway.realtime.TripMatcher;
@@ -16,6 +21,13 @@ import java.io.IOException;
 import java.sql.SQLException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -34,10 +46,13 @@ import tools.jackson.databind.json.JsonMapper;
  * GET /api/stations                        every station complex with its per-line stations
  * GET /api/routes                          every line with its colors
  * GET /api/lines                           every line's ordered station paths
+ * GET /api/tracks                          one track curve per pair of neighboring stations
  * GET /api/stations/{complexId}/arrivals   trains due in the next hour
  * GET /api/trains                          where every live train was last seen
  * GET /api/status                          how fresh each live feed is
  * GET /api/alerts                          MTA's alerts in effect now
+ * GET /api/trips?from=&amp;to=&amp;leaveAt=           ways to get from one station or place to another
+ * GET /api/places?q=                       places matching typed text, through Nominatim, cached
  * </pre>
  */
 public class ApiServer {
@@ -45,6 +60,7 @@ public class ApiServer {
     private static final Duration ARRIVALS_LOOKAHEAD = Duration.ofMinutes(60);
     private static final String STATIONS_PATH = "/api/stations";
     private static final String ARRIVALS_SUFFIX = "/arrivals";
+    private static final int LONGEST_PLACE_SEARCH = 200;
 
     private final HttpServer server;
     private final ExecutorService requestExecutor;
@@ -52,6 +68,7 @@ public class ApiServer {
     private final LiveFeedUpdater liveFeedUpdater;
     private final LivePositionStore positionStore;
     private final AlertsUpdater alertsUpdater;
+    private final PlaceSearch placeSearch;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
     // Rebuilt only when the schedule changes, because the matcher and line paths read every trip.
@@ -59,6 +76,9 @@ public class ApiServer {
     private ArrivalBoard arrivalBoard;
     private Schedule linesSchedule;
     private List<ApiJson.Line> lines;
+    private Schedule tracksSchedule;
+    private List<ApiJson.Track> tracks;
+    private TripSearch tripSearch;
 
     /**
      * currentSchedule is a function that returns the schedule in use right now. Main passes
@@ -66,13 +86,15 @@ public class ApiServer {
      * The supplier must support concurrent requests. Port 0 picks any free port, which tests use.
      */
     public ApiServer(int port, Supplier<Schedule> currentSchedule, LiveFeedUpdater liveFeedUpdater,
-                     LivePositionStore positionStore, AlertsUpdater alertsUpdater) throws IOException {
+                     LivePositionStore positionStore, AlertsUpdater alertsUpdater, PlaceSearch placeSearch) throws IOException {
         this.currentSchedule = currentSchedule;
         this.liveFeedUpdater = liveFeedUpdater;
         this.positionStore = positionStore;
         this.alertsUpdater = alertsUpdater;
+        this.placeSearch = placeSearch;
         this.server = HttpServer.create(new InetSocketAddress(port), 0);
-        this.requestExecutor = Executors.newFixedThreadPool(4);
+        // Two, so one slow request (Postgres, or a place search waiting on Nominatim) can't hold up the rest.
+        this.requestExecutor = Executors.newFixedThreadPool(2);
         server.setExecutor(requestExecutor);
         // "/" matches every path no other context claims, so unknown paths get a JSON 404.
         server.createContext("/", this::handle);
@@ -94,6 +116,8 @@ public class ApiServer {
     void handle(HttpExchange exchange) throws IOException {
         try {
             route(exchange);
+        } catch (BadRequestException e) {
+            sendJson(exchange, 400, new ApiJson.Error(e.getMessage()));
         } catch (Exception e) {
             System.err.println("API request " + exchange.getRequestURI() + " failed:");
             e.printStackTrace(System.err);
@@ -127,12 +151,18 @@ public class ApiServer {
             sendJson(exchange, 200, ApiResponses.routes(currentSchedule.get()));
         } else if (path.equals("/api/lines")) {
             sendJson(exchange, 200, linesFor(currentSchedule.get()));
+        } else if (path.equals("/api/tracks")) {
+            sendJson(exchange, 200, tracksFor(currentSchedule.get()));
         } else if (path.equals("/api/trains")) {
             sendTrains(exchange);
         } else if (path.equals("/api/status")) {
             sendJson(exchange, 200, ApiResponses.status(liveFeedUpdater.latestSnapshots(), Instant.now()));
         } else if (path.equals("/api/alerts")) {
             sendJson(exchange, 200, ApiResponses.alerts(currentSchedule.get(), alertsUpdater.latest(), Instant.now()));
+        } else if (path.equals("/api/trips")) {
+            sendTrip(exchange);
+        } else if (path.equals("/api/places")) {
+            sendPlaces(exchange);
         } else {
             sendJson(exchange, 404, new ApiJson.Error("No such endpoint: " + path));
         }
@@ -174,6 +204,72 @@ public class ApiServer {
         sendJson(exchange, 200, trains);
     }
 
+    private void sendTrip(HttpExchange exchange) throws IOException, BadRequestException {
+        Map<String, String> query = queryParameters(exchange.getRequestURI());
+        Instant leaveAt = parseLeaveAt(query.get("leaveAt"));
+        // Until the first alerts download arrives, nothing is known to be closed.
+        ClosedTrack closedTrack = ClosedTrack.NONE;
+        Optional<AlertsSnapshot> alerts = alertsUpdater.latest();
+        if (alerts.isPresent()) {
+            closedTrack = alerts.get().closedTrack();
+        }
+        TripSearch search = tripSearchFor(currentSchedule.get());
+        sendJson(exchange, 200, search.plan(query.get("from"), query.get("to"), leaveAt, closedTrack));
+    }
+
+    private void sendPlaces(HttpExchange exchange) throws IOException, BadRequestException, InterruptedException {
+        String text = queryParameters(exchange.getRequestURI()).get("q");
+        if (text == null || text.isBlank()) {
+            throw new BadRequestException("q is missing. Type a place, like Empire State Building.");
+        }
+        if (text.length() > LONGEST_PLACE_SEARCH) {
+            throw new BadRequestException("q is too long. Keep it under " + LONGEST_PLACE_SEARCH + " characters.");
+        }
+        List<Place> found;
+        try {
+            found = placeSearch.search(text);
+        } catch (PlaceSearchUnavailableException e) {
+            sendJson(exchange, 503, new ApiJson.Error(e.getMessage()));
+            return;
+        }
+        List<ApiJson.Place> places = new ArrayList<>();
+        for (Place place : found) {
+            places.add(new ApiJson.Place(place.name(), place.label(), place.latitude(), place.longitude()));
+        }
+        sendJson(exchange, 200, new ApiJson.Places(places));
+    }
+
+    private static Instant parseLeaveAt(String text) throws BadRequestException {
+        if (text == null || text.isBlank()) {
+            return Instant.now();
+        }
+        try {
+            return Instant.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestException("leaveAt must be a time like 2026-12-04T18:30:00Z.");
+        }
+    }
+
+    /** The part of a URL after "?", like from=611&to=40.7,-73.9, as names and decoded values. */
+    static Map<String, String> queryParameters(URI uri) {
+        Map<String, String> parameters = new HashMap<>();
+        String rawQuery = uri.getRawQuery();
+        if (rawQuery == null) {
+            return parameters;
+        }
+        for (String pair : rawQuery.split("&")) {
+            int equalsAt = pair.indexOf('=');
+            String name = pair;
+            String value = "";
+            if (equalsAt >= 0) {
+                name = pair.substring(0, equalsAt);
+                value = pair.substring(equalsAt + 1);
+            }
+            parameters.put(URLDecoder.decode(name, StandardCharsets.UTF_8), URLDecoder.decode(value, StandardCharsets.UTF_8));
+        }
+        return parameters;
+    }
+
     // The saved positions also hold trains that dropped out of the feeds in the last few minutes. If Postgres is
     // down, the trains in memory are still far better than an error.
     private List<LivePosition> savedOrLivePositions() {
@@ -201,12 +297,28 @@ public class ApiServer {
         return arrivalBoard;
     }
 
+    // Only one request rebuilds the planner's network when the schedule changes.
+    private synchronized TripSearch tripSearchFor(Schedule schedule) {
+        if (tripSearch == null || tripSearch.schedule() != schedule) {
+            tripSearch = new TripSearch(schedule);
+        }
+        return tripSearch;
+    }
+
     private synchronized List<ApiJson.Line> linesFor(Schedule schedule) {
         if (linesSchedule != schedule) {
             lines = ApiResponses.lines(schedule);
             linesSchedule = schedule;
         }
         return lines;
+    }
+
+    private synchronized List<ApiJson.Track> tracksFor(Schedule schedule) {
+        if (tracksSchedule != schedule) {
+            tracks = ApiResponses.tracks(schedule);
+            tracksSchedule = schedule;
+        }
+        return tracks;
     }
 
     private void sendJson(HttpExchange exchange, int status, Object body) throws IOException {

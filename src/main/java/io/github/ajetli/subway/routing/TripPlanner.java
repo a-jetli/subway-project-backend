@@ -36,9 +36,9 @@ public class TripPlanner {
         this.raptor = new RaptorPlanner(network);
     }
 
-    public TripPlan plan(Set<String> originStationIds, Set<String> destinationStationIds, Instant askedFor, ClosedTrack closedTrack) {
+    public TripPlan plan(TripEnd origin, TripEnd destination, Instant askedFor, ClosedTrack closedTrack) {
         Instant departure = Timetable.roundUpToWholeSecond(askedFor);
-        Search search = new Search(originStationIds, destinationStationIds, departure);
+        Search search = new Search(origin, destination, departure);
         List<Journey> openJourneys = search.run(closedTrack);
         if (closedTrack.isEmpty()) {
             return new TripPlan(openJourneys, List.of());
@@ -48,6 +48,8 @@ public class TripPlanner {
         if (openJourneys.isEmpty() || openJourneys.get(0).longestWait().isLong()) {
             // The timetable may have dropped the trains already, leaving no closed journey to find the reason on.
             long departureSeconds = departure.getEpochSecond();
+            Set<String> originStationIds = origin.stationIds();
+            Set<String> destinationStationIds = destination.stationIds();
             addNew(closedTrack.reasonsAt(originStationIds, routeIdsAt(originStationIds), departureSeconds), headlines);
             addNew(closedTrack.reasonsAt(destinationStationIds, routeIdsAt(destinationStationIds), departureSeconds), headlines);
         }
@@ -112,20 +114,20 @@ public class TripPlanner {
     /** One rider's question, asked of the planner several times: with and without closures, and leaving later. */
     private class Search {
 
-        private final Set<String> originStationIds;
-        private final Set<String> destinationStationIds;
+        private final TripEnd origin;
+        private final TripEnd destination;
         private final Instant departure;
 
-        Search(Set<String> originStationIds, Set<String> destinationStationIds, Instant departure) {
-            this.originStationIds = originStationIds;
-            this.destinationStationIds = destinationStationIds;
+        Search(TripEnd origin, TripEnd destination, Instant departure) {
+            this.origin = origin;
+            this.destination = destination;
             this.departure = departure;
         }
 
         List<Journey> run(ClosedTrack closedTrack) {
             for (Duration window : SEARCH_WINDOWS) {
                 Timetable timetable = new Timetable(network, departure, window, closedTrack);
-                List<Journey> journeys = raptor.plan(timetable, originStationIds, destinationStationIds, departure);
+                List<Journey> journeys = raptor.plan(timetable, origin, destination, departure);
                 if (!journeys.isEmpty()) {
                     return leavingAsLateAsPossible(journeys, timetable);
                 }
@@ -142,9 +144,6 @@ public class TripPlanner {
         }
 
         private Journey leavingAsLateAsPossible(Journey journey, Timetable timetable) {
-            if (journey.rides() == 0) {
-                return journey;
-            }
             Journey comfortable = latestDeparture(journey, timetable, SPARE_SECONDS_PER_CHANGE);
             if (comfortable != null) {
                 return comfortable;
@@ -154,7 +153,7 @@ public class TripPlanner {
             if (journey.longestWait().isLong()) {
                 return latestDeparture(journey, timetable, 0);
             }
-            return journey;
+            return journey.walkingOutJustInTime();
         }
 
         /**
@@ -184,7 +183,7 @@ public class TripPlanner {
 
         private Journey journeyLeavingAt(long epochSecond, Journey wanted, Timetable timetable, int spareSeconds) {
             Instant leaving = Instant.ofEpochSecond(epochSecond);
-            List<Journey> journeys = raptor.plan(timetable, originStationIds, destinationStationIds, leaving, spareSeconds);
+            List<Journey> journeys = raptor.plan(timetable, origin, destination, leaving, spareSeconds);
             for (Journey journey : journeys) {
                 boolean usesNoMoreTrains = journey.rides() <= wanted.rides();
                 if (usesNoMoreTrains && !journey.arrival().isAfter(wanted.arrival())) {

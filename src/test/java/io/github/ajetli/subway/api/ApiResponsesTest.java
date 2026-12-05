@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.ajetli.subway.alerts.ActivePeriod;
 import io.github.ajetli.subway.alerts.Alert;
 import io.github.ajetli.subway.alerts.AlertsUpdater.AlertsSnapshot;
+import io.github.ajetli.subway.alerts.ClosedTrack;
 import io.github.ajetli.subway.arrivals.Arrival;
 import io.github.ajetli.subway.arrivals.TimeSource;
 import io.github.ajetli.subway.realtime.LiveFeed;
@@ -20,6 +21,7 @@ import io.github.ajetli.subway.realtime.TripMatcher;
 import io.github.ajetli.subway.schedule.Direction;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.ScheduleParser;
+import io.github.ajetli.subway.schedule.StationGroups;
 import io.github.ajetli.subway.schedule.TestScheduleZip;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -56,12 +58,28 @@ class ApiResponsesTest {
         assertEquals(2, complexes.size());
         ApiJson.Complex twoThirtyEighth = complexes.get(0);
         assertEquals("294", twoThirtyEighth.complexId());
+        assertEquals("294", twoThirtyEighth.groupId());
         assertEquals("238 St", twoThirtyEighth.name());
         assertEquals(Set.of("1"), twoThirtyEighth.routeIds());
         ApiJson.Station station = twoThirtyEighth.stations().get(0);
         assertEquals("103", station.stationId());
         assertEquals("Van Cortlandt", station.northLabel());
         assertEquals("Manhattan", station.southLabel());
+    }
+
+    @Test
+    void stationsCarryTheirGroupIdInJson() throws Exception {
+        Path zip = TestScheduleZip.write(tempFolder.resolve("grouped.zip"), TestScheduleZip.validFiles());
+        Schedule grouped = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder),
+                StationGroups.parse("294 293"));
+
+        List<ApiJson.Complex> complexes = ApiResponses.stations(grouped);
+
+        assertEquals("293+294", complexes.get(0).groupId());
+        assertEquals("293+294", complexes.get(1).groupId());
+        JsonMapper mapper = JsonMapper.builder().build();
+        String json = mapper.writeValueAsString(complexes);
+        assertTrue(json.contains("\"groupId\":\"293+294\""));
     }
 
     @Test
@@ -75,9 +93,9 @@ class ApiResponsesTest {
 
     @Test
     void arrivalsKeepTheirJsonFieldNamesAndValues() {
-        Arrival liveArrival = new Arrival("1", Direction.SOUTH, "Manhattan", "South Ferry", "101S",
+        Arrival liveArrival = new Arrival("1", Direction.SOUTH, "Manhattan", "South Ferry", "142", "101S",
                 NOON, TimeSource.LIVE, "live-trip", 120L);
-        Arrival scheduledArrival = new Arrival("1", Direction.SOUTH, null, "South Ferry", "101S",
+        Arrival scheduledArrival = new Arrival("1", Direction.SOUTH, null, "South Ferry", null, "101S",
                 NOON, TimeSource.SCHEDULED, "scheduled-trip", null);
         ApiJson.Arrivals response = new ApiJson.Arrivals("293", "Van Cortlandt Park-242 St", NOON,
                 NOON.plusSeconds(3600), ApiResponses.arrivals(List.of(liveArrival, scheduledArrival)));
@@ -87,9 +105,9 @@ class ApiResponsesTest {
         String expected = """
                 {"complexId":"293","name":"Van Cortlandt Park-242 St",\
                 "from":"2026-11-23T17:00:00Z","until":"2026-11-23T18:00:00Z","arrivals":[\
-                {"routeId":"1","direction":"SOUTH","directionLabel":"Manhattan","headsign":"South Ferry",\
+                {"routeId":"1","direction":"SOUTH","directionLabel":"Manhattan","headsign":"South Ferry","lastStationId":"142",\
                 "platformId":"101S","time":"2026-11-23T17:00:00Z","source":"LIVE","tripId":"live-trip","delaySeconds":120},\
-                {"routeId":"1","direction":"SOUTH","directionLabel":null,"headsign":"South Ferry",\
+                {"routeId":"1","direction":"SOUTH","directionLabel":null,"headsign":"South Ferry","lastStationId":null,\
                 "platformId":"101S","time":"2026-11-23T17:00:00Z","source":"SCHEDULED","tripId":"scheduled-trip","delaySeconds":null}]}""";
         assertEquals(expected, json);
     }
@@ -231,7 +249,7 @@ class ApiResponsesTest {
                 List.of("101", "101S", "999"), List.of(new ActivePeriod(NOON.minusSeconds(60), Instant.MAX)));
         Alert later = new Alert("b", "Planned - Suspended", "No [1]", "", List.of("1"),
                 List.of(), List.of(new ActivePeriod(NOON.plusSeconds(3600), NOON.plusSeconds(7200))));
-        AlertsSnapshot snapshot = new AlertsSnapshot(List.of(inEffect, later), NOON);
+        AlertsSnapshot snapshot = new AlertsSnapshot(List.of(inEffect, later), ClosedTrack.NONE, NOON);
 
         ApiJson.Alerts body = ApiResponses.alerts(schedule, Optional.of(snapshot), NOON);
 

@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS trips (
     PRIMARY KEY (version_id, trip_id)
 );
 
+-- Added after the table, so it's null for versions saved before shapes existed, and for trips with no shape.
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS shape_id TEXT;
+
 -- Times are seconds after the start of the service day. They pass 86400 (24:00) for trains
 -- running after midnight, which Postgres's TIME type can't hold.
 CREATE TABLE IF NOT EXISTS stop_times (
@@ -95,6 +98,16 @@ CREATE TABLE IF NOT EXISTS station_details (
     PRIMARY KEY (version_id, station_id)
 );
 
+-- Track geometry from shapes.txt, ordered by sequence within each shape_id.
+CREATE TABLE IF NOT EXISTS shapes (
+    version_id BIGINT           NOT NULL REFERENCES schedule_versions ON DELETE CASCADE,
+    shape_id   TEXT             NOT NULL,
+    sequence   INTEGER          NOT NULL,
+    latitude   DOUBLE PRECISION NOT NULL,
+    longitude  DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (version_id, shape_id, sequence)
+);
+
 -- Where each live train was last seen. One row per train run, updated on every live refresh.
 -- Rows for trains no feed has listed for a while are deleted, so the table stays small.
 -- Not versioned like the schedule: it describes right now, not a timetable.
@@ -108,4 +121,12 @@ CREATE TABLE IF NOT EXISTS live_train_positions (
     seen_in_feed_at  TIMESTAMPTZ NOT NULL,  -- the newest feed that still listed the train
     assigned         BOOLEAN     NOT NULL,  -- false: MTA lists the trip but hasn't given it a real train yet
     PRIMARY KEY (trip_id, start_date)
+);
+
+-- Cached place searches from OpenStreetMap's Nominatim, keyed by the normalized query text.
+-- Storing an empty list caches "nothing found" too, so repeat misses don't hit Nominatim again.
+CREATE TABLE IF NOT EXISTS place_searches (
+    query_key   TEXT        PRIMARY KEY,
+    places      JSONB       NOT NULL,
+    searched_at TIMESTAMPTZ NOT NULL
 );

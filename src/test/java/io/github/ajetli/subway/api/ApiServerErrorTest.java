@@ -57,7 +57,7 @@ class ApiServerErrorTest {
         LivePositionStore positionStore = new LivePositionStore(DatabaseConfig.fromEnvironment(System.getenv()));
         ApiServer server = new ApiServer(0, () -> {
             throw new IllegalStateException("Schedule unavailable");
-        }, null, positionStore, null);
+        }, null, positionStore, null, null);
         ByteArrayOutputStream log = new ByteArrayOutputStream();
         PrintStream originalError = System.err;
         try (PrintStream capturedError = new PrintStream(log, true, StandardCharsets.UTF_8)) {

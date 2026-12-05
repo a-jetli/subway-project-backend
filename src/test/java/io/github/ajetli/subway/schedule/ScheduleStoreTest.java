@@ -1,6 +1,8 @@
 package io.github.ajetli.subway.schedule;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.ajetli.subway.TestDatabase;
@@ -25,7 +27,7 @@ class ScheduleStoreTest {
     @BeforeEach
     void createDatabase() throws Exception {
         database = TestDatabase.create();
-        store = new ScheduleStore(database.config());
+        store = new ScheduleStore(database.config(), StationGroups.empty());
     }
 
     @AfterEach
@@ -40,9 +42,11 @@ class ScheduleStoreTest {
     void loadsBackExactlyWhatItSaved() throws Exception {
         Map<String, String> files = TestScheduleZip.validFiles();
         // A comma and quotes in a name check that the bulk load escapes text correctly.
+        // The second trip has an empty shape_id so both non-null and null shape_id round-trip.
         files.put("trips.txt", """
                 route_id,trip_id,service_id,trip_headsign,direction_id,shape_id
                 1,LATE_NIGHT_1..S03R,Weekday,"South Ferry, ""Whitehall""\",1,1..S03R
+                1,NO_SHAPE_TRIP,Weekday,South Ferry,1,
                 """);
         Schedule saved = parse(files);
 
@@ -57,8 +61,25 @@ class ScheduleStoreTest {
         assertEquals(saved.transfers(), loaded.transfers());
         assertEquals(saved.stopTimesForTrip("LATE_NIGHT_1..S03R"), loaded.stopTimesForTrip("LATE_NIGHT_1..S03R"));
         assertEquals("South Ferry, \"Whitehall\"", loaded.findTrip("LATE_NIGHT_1..S03R").orElseThrow().headsign());
+        assertEquals("1..S03R", loaded.findTrip("LATE_NIGHT_1..S03R").orElseThrow().shapeId());
+        assertNull(loaded.findTrip("NO_SHAPE_TRIP").orElseThrow().shapeId());
         assertEquals(saved.findStationDetails("101"), loaded.findStationDetails("101"));
         assertEquals(saved.findComplex("294"), loaded.findComplex("294"));
+        assertEquals(saved.shapeIds(), loaded.shapeIds());
+        assertEquals(saved.shapePoints("1..S03R"), loaded.shapePoints("1..S03R"));
+    }
+
+    @Test
+    void reportsWhetherTheNewestVersionHasShapes() throws Exception {
+        assertFalse(store.newestVersionHasShapes());
+
+        Map<String, String> withoutShapes = TestScheduleZip.validFiles();
+        withoutShapes.put("shapes.txt", "shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon\n");
+        store.saveNewVersion(parse(withoutShapes), "no-shapes.zip", "hash-1");
+        assertFalse(store.newestVersionHasShapes());
+
+        store.saveNewVersion(parse(TestScheduleZip.validFiles()), "with-shapes.zip", "hash-2");
+        assertTrue(store.newestVersionHasShapes());
     }
 
     @Test
@@ -107,6 +128,19 @@ class ScheduleStoreTest {
         assertTrue(firstVersion < secondVersion);
         long stopTimesPerVersion = schedule.stopTimeCount();
         assertEquals(2 * stopTimesPerVersion, database.countRows("stop_times"));
+        assertEquals(2L * schedule.shapePointCount(), database.countRows("shapes"));
+    }
+
+    @Test
+    void attachesStationGroupsWhenLoadingFromPostgres() throws Exception {
+        Schedule saved = parse(TestScheduleZip.validFiles());
+        store.saveNewVersion(saved, "grouped.zip", "grouped-hash");
+        ScheduleStore groupedStore = new ScheduleStore(database.config(), StationGroups.parse("293 294"));
+
+        Schedule loaded = groupedStore.loadNewestVersion().orElseThrow();
+
+        assertEquals("293+294", loaded.groupIdOf("293"));
+        assertEquals("293+294", loaded.groupIdOf("294"));
     }
 
     private Schedule parse(Map<String, String> files) throws Exception {

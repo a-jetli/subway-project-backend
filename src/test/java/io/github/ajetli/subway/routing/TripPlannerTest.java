@@ -41,7 +41,7 @@ class TripPlannerTest {
         // This 1 arrives 8:38, two minutes before the 8:40. Legal, but too tight to choose on purpose.
         TripPlanner planner = planner("1,TIGHT_1..S,Weekday,End,1,\n", "TIGHT_1..S,101S,08:28:00,08:28:00,1\nTIGHT_1..S,103S,08:38:00,08:38:00,2\n");
 
-        Journey fastest = fastest(planner.plan(Set.of("101"), Set.of("104"), SEVEN_55, ClosedTrack.NONE));
+        Journey fastest = fastest(planner.plan(TripEnd.stations(Set.of("101")), TripEnd.stations(Set.of("104")), SEVEN_55, ClosedTrack.NONE));
 
         assertEquals(Instant.parse("2026-11-23T13:20:00Z"), fastest.departure());
     }
@@ -77,7 +77,7 @@ class TripPlannerTest {
 
     @Test
     void whenEveryWayIsClosedThereIsNoJourneyButThereIsAReason() throws Exception {
-        TripPlan plan = new TripPlanner(network("", "", false)).plan(Set.of("101"), Set.of("104"), SEVEN_55,
+        TripPlan plan = new TripPlanner(network("", "", false)).plan(TripEnd.stations(Set.of("101")), TripEnd.stations(Set.of("104")), SEVEN_55,
                 closed("Suspended", "2", "The 2 is suspended"));
 
         assertTrue(plan.journeys().isEmpty());
@@ -87,7 +87,7 @@ class TripPlannerTest {
     @Test
     void givesTheReasonEvenWhenTheTimetableAlreadyDroppedTheTrains() throws Exception {
         // Nothing in the timetable leaves 104, so no journey touches the closure. It's still why there's no way.
-        TripPlan plan = new TripPlanner(network("", "", false)).plan(Set.of("104"), Set.of("101"), SEVEN_55,
+        TripPlan plan = new TripPlanner(network("", "", false)).plan(TripEnd.stations(Set.of("104")), TripEnd.stations(Set.of("101")), SEVEN_55,
                 closedAt("2", "104", "No 2 at 231 St"));
 
         assertTrue(plan.journeys().isEmpty());
@@ -98,12 +98,12 @@ class TripPlannerTest {
     void givesTheReasonForAWholeLineSuspensionWithNoStopsListedWhenNoTrainLeaves() throws Exception {
         TripPlanner planner = new TripPlanner(network("", "", false));
 
-        TripPlan suspendedLine = planner.plan(Set.of("104"), Set.of("101"), SEVEN_55,
+        TripPlan suspendedLine = planner.plan(TripEnd.stations(Set.of("104")), TripEnd.stations(Set.of("101")), SEVEN_55,
                 closed("Suspended", "2", "The 2 is suspended"));
         assertTrue(suspendedLine.journeys().isEmpty());
         assertEquals(java.util.List.of("The 2 is suspended"), suspendedLine.closuresAvoided());
 
-        TripPlan unrelatedLine = planner.plan(Set.of("104"), Set.of("101"), SEVEN_55,
+        TripPlan unrelatedLine = planner.plan(TripEnd.stations(Set.of("104")), TripEnd.stations(Set.of("101")), SEVEN_55,
                 closed("Suspended", "Q", "The Q is suspended"));
         assertTrue(unrelatedLine.journeys().isEmpty());
         assertTrue(unrelatedLine.closuresAvoided().isEmpty());
@@ -122,13 +122,13 @@ class TripPlannerTest {
         ClosedTrack untilEleven = ClosedTrackParser.parse(("{\"entity\":[{\"alert\":{\"active_period\":[{\"start\":1,\"end\":" + elevenAm
                 + "}],\"informed_entity\":[{\"route_id\":\"2\"}],\"transit_realtime.mercury_alert\":{\"alert_type\":\"Suspended\"}}}]}").getBytes());
 
-        TripPlan plan = new TripPlanner(network("", "", false)).plan(Set.of("101"), Set.of("104"), SEVEN_55, untilEleven);
+        TripPlan plan = new TripPlanner(network("", "", false)).plan(TripEnd.stations(Set.of("101")), TripEnd.stations(Set.of("104")), SEVEN_55, untilEleven);
 
         assertEquals(Instant.parse("2026-11-23T17:05:00Z"), fastest(plan).arrival());
     }
 
     private TripPlan plan(Instant departure, ClosedTrack closedTrack) throws Exception {
-        return planner("", "").plan(Set.of("101"), Set.of("104"), departure, closedTrack);
+        return planner("", "").plan(TripEnd.stations(Set.of("101")), TripEnd.stations(Set.of("104")), departure, closedTrack);
     }
 
     private static Journey fastest(TripPlan plan) {

@@ -118,16 +118,18 @@ public class ArrivalBoard {
         if (!liveTrip.assigned()) {
             source = TimeSource.UNASSIGNED;
         }
+        // Always read the end stop from the live trip: a rerouted train's feed is fresher than its timetable.
+        String lastStationId = lastStationIdOf(liveTrip);
         if (match.isEmpty()) {
             Direction direction = Direction.ofPlatform(platformId);
             return new Arrival(liveTrip.routeId(), direction, labelFor(platformId, direction), lastStopName(liveTrip),
-                    platformId, time, source, liveTrip.tripId(), null);
+                    lastStationId, platformId, time, source, liveTrip.tripId(), null);
         }
         Trip scheduledTrip = match.get().scheduledTrip();
         Long delaySeconds = delayAt(scheduledTrip, liveTrip.startDate(), platformId, time);
         return new Arrival(scheduledTrip.routeId(), scheduledTrip.direction(),
                 labelFor(platformId, scheduledTrip.direction()), scheduledTrip.headsign(),
-                platformId, time, source, liveTrip.tripId(), delaySeconds);
+                lastStationId, platformId, time, source, liveTrip.tripId(), delaySeconds);
     }
 
     private String labelFor(String platformId, Direction direction) {
@@ -144,6 +146,33 @@ public class ArrivalBoard {
             }
         }
         return null;
+    }
+
+    /** Parent station ID of the live trip's last stop, or null if the feed gives no known stop. */
+    private String lastStationIdOf(LiveTrip liveTrip) {
+        List<LiveStopTime> upcomingStops = liveTrip.upcomingStops();
+        if (upcomingStops.isEmpty()) {
+            return null;
+        }
+        String lastStopId = upcomingStops.get(upcomingStops.size() - 1).stopId();
+        return knownStationIdOf(lastStopId);
+    }
+
+    /** Parent station ID of the timetable trip's last stop, or null if it has no known stop. */
+    private String lastStationIdOf(String tripId) {
+        List<StopTime> tripStops = schedule.stopTimesForTrip(tripId);
+        if (tripStops.isEmpty()) {
+            return null;
+        }
+        String lastStopId = tripStops.get(tripStops.size() - 1).stopId();
+        return knownStationIdOf(lastStopId);
+    }
+
+    private String knownStationIdOf(String stopId) {
+        if (stopId == null || schedule.findStop(stopId).isEmpty()) {
+            return null;
+        }
+        return schedule.stationIdOf(stopId);
     }
 
     /** A live train with no schedule match has no headsign, so use the station at the end of its run. */
@@ -208,8 +237,9 @@ public class ArrivalBoard {
         if (alreadyListed) {
             return;
         }
+        String lastStationId = lastStationIdOf(trip.tripId());
         arrivals.add(new Arrival(trip.routeId(), trip.direction(), labelFor(stopTime.stopId(), trip.direction()),
-                trip.headsign(), stopTime.stopId(), arrivalTime, TimeSource.SCHEDULED, trip.tripId(), null));
+                trip.headsign(), lastStationId, stopTime.stopId(), arrivalTime, TimeSource.SCHEDULED, trip.tripId(), null));
     }
 
     private boolean isLastStop(StopTime stopTime) {

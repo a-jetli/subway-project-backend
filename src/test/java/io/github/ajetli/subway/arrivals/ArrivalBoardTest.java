@@ -87,6 +87,7 @@ class ArrivalBoardTest {
         assertEquals(Instant.parse("2026-11-23T16:44:00Z"), arrivals.get(2).time());
         assertEquals(TimeSource.SCHEDULED, arrivals.get(0).source());
         assertEquals("South Ferry", arrivals.get(0).headsign());
+        assertEquals("103", arrivals.get(0).lastStationId());
         assertEquals("Manhattan", arrivals.get(0).directionLabel());
         assertNull(arrivals.get(0).delaySeconds());
     }
@@ -105,6 +106,7 @@ class ArrivalBoardTest {
         assertEquals(Instant.parse("2026-11-23T16:06:00Z"), first.time());
         assertEquals(120L, first.delaySeconds());
         assertEquals("South Ferry", first.headsign());
+        assertEquals("103", first.lastStationId());
     }
 
     @Test
@@ -118,6 +120,7 @@ class ArrivalBoardTest {
         Arrival liveOnly = arrivals.get(2);
         assertEquals(TimeSource.LIVE, liveOnly.source());
         assertEquals("238 St", liveOnly.headsign());
+        assertEquals("103", liveOnly.lastStationId());
         assertEquals(Direction.SOUTH, liveOnly.direction());
         assertNull(liveOnly.delaySeconds());
     }
@@ -131,6 +134,7 @@ class ArrivalBoardTest {
         List<Arrival> arrivals = board.arrivalsAt(VAN_CORTLANDT_COMPLEX, List.of(noTrainYet), MONDAY_11_AM, ONE_HOUR);
 
         assertEquals(TimeSource.UNASSIGNED, arrivals.get(0).source());
+        assertEquals("103", arrivals.get(0).lastStationId());
         assertEquals(3, arrivals.size());
     }
 
@@ -216,6 +220,37 @@ class ArrivalBoardTest {
 
         assertEquals(1, arrivals.size());
         assertEquals(Instant.parse("2026-11-24T05:01:30Z"), arrivals.get(0).time());
+        assertEquals("104", arrivals.get(0).lastStationId());
+    }
+
+    @Test
+    void aLiveTrainUsesItsFeedsLastStationEvenWhenItsTimetableEndsElsewhere() {
+        // LATE-Weekday-00_143900_1..S03R ends at 104S on the timetable, but the live feed ends early at 103S.
+        Instant lateMonday = Instant.parse("2026-11-24T04:55:00Z");
+        LiveTrip shortTurned = liveTrip("143900_1..S03R",
+                new LiveStopTime("101S", Instant.parse("2026-11-24T04:59:00Z"), null),
+                new LiveStopTime("103S", Instant.parse("2026-11-24T05:01:30Z"), null));
+
+        List<Arrival> arrivals = board.arrivalsAt(VAN_CORTLANDT_COMPLEX, List.of(shortTurned), lateMonday, ONE_HOUR);
+
+        assertEquals(1, arrivals.size());
+        Arrival arrival = arrivals.get(0);
+        assertEquals(TimeSource.LIVE, arrival.source());
+        assertEquals("South Ferry", arrival.headsign());
+        assertEquals("103", arrival.lastStationId());
+    }
+
+    @Test
+    void lastStationIdIsNullWhenLiveTripEndsAtAnUnknownStop() {
+        LiveTrip unknownEnd = liveTrip("069000_1..S",
+                new LiveStopTime("101S", Instant.parse("2026-11-23T16:30:00Z"), null),
+                new LiveStopTime("999S", Instant.parse("2026-11-23T16:35:00Z"), null));
+
+        List<Arrival> arrivals = board.arrivalsAt(VAN_CORTLANDT_COMPLEX, List.of(unknownEnd), MONDAY_11_AM, ONE_HOUR);
+
+        Arrival liveOnly = arrivals.get(2);
+        assertEquals(TimeSource.LIVE, liveOnly.source());
+        assertNull(liveOnly.lastStationId());
     }
 
     private static LiveTrip liveTrip(String tripId, LiveStopTime... upcomingStops) {

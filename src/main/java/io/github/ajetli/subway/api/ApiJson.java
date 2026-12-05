@@ -2,6 +2,7 @@ package io.github.ajetli.subway.api;
 
 import io.github.ajetli.subway.arrivals.TimeSource;
 import io.github.ajetli.subway.realtime.TrainStatus;
+import io.github.ajetli.subway.routing.Journey.LegType;
 import io.github.ajetli.subway.schedule.Direction;
 import java.time.Instant;
 import java.util.List;
@@ -17,9 +18,10 @@ public final class ApiJson {
     private ApiJson() {
     }
 
-    /** GET /api/stations: one whole station, like Times Sq-42 St. */
+    /** GET /api/stations: one whole station, like Times Sq-42 St. groupId equals complexId unless grouped. */
     public record Complex(
             String complexId,
+            String groupId,
             String name,
             double latitude,
             double longitude,
@@ -46,12 +48,20 @@ public final class ApiJson {
     public record Line(String routeId, List<List<String>> paths) {
     }
 
-    /** One train due at a platform. directionLabel and delaySeconds can be null. */
+    /**
+     * GET /api/tracks: one track curve between two neighboring stations, ordered as in /api/lines when listed there.
+     * Each point is [latitude, longitude], rounded to 5 decimals. Pairs with no shape are left out.
+     */
+    public record Track(List<String> stationIds, List<List<Double>> points) {
+    }
+
+    /** One train due at a platform. directionLabel, lastStationId, and delaySeconds can be null. */
     public record Arrival(
             String routeId,
             Direction direction,
             String directionLabel,
             String headsign,
+            String lastStationId,
             String platformId,
             Instant time,
             TimeSource source,
@@ -129,6 +139,56 @@ public final class ApiJson {
             List<String> complexIds,
             Instant activeSince,
             Instant activeUntil) {
+    }
+
+    /**
+     * GET /api/trips: the ways to get there, fewest trains first. Each extra train is listed only if it arrives
+     * sooner. closuresAvoided holds MTA's headline for every closure that changed the answer, caused a long wait,
+     * or left no way at all. journeys is empty when no train gets there within a day.
+     */
+    public record TripPlan(Instant askedFor, List<Journey> journeys, List<String> closuresAvoided) {
+    }
+
+    /** One way to get there. longestWait is null unless some wait, counting the one before leaving, is over 30 minutes. */
+    public record Journey(Instant departure, Instant arrival, int rides, Wait longestWait, List<Leg> legs) {
+    }
+
+    /** A wait over 30 minutes. stationName is null when the wait is at the rider's own place, before leaving. */
+    public record Wait(String stationName, Instant from, Instant until) {
+    }
+
+    /**
+     * One ride or walk. For a ride, directionLabel is the platform sign text ("Downtown") or null, headsign is the
+     * last stop, and stops lists every station from boarding to getting off. For a walk, routeId, directionLabel,
+     * headsign, and tripId are null, and stops is empty.
+     */
+    public record Leg(
+            LegType type,
+            String routeId,
+            String directionLabel,
+            String headsign,
+            String tripId,
+            TripPoint from,
+            TripPoint to,
+            Instant departure,
+            Instant arrival,
+            List<RideStop> stops) {
+    }
+
+    /** A station, or the rider's own place. For a place, stationId, complexId, and name are null. */
+    public record TripPoint(String stationId, String complexId, String name, double latitude, double longitude) {
+    }
+
+    /** One station a ride passes: the train leaves the first at time, and arrives at the rest at time. */
+    public record RideStop(String stationId, String complexId, String name, Instant time) {
+    }
+
+    /** GET /api/places: what a place search found, best match first. Empty when nothing matched. */
+    public record Places(List<Place> places) {
+    }
+
+    /** One place: its short name, the full address line, and where it is. Pass "latitude,longitude" to /api/trips. */
+    public record Place(String name, String label, double latitude, double longitude) {
     }
 
     /** Any error: an unknown station, a wrong path, or a failure on our side. */
