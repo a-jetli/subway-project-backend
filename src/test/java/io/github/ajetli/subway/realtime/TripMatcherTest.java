@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.ajetli.subway.schedule.Schedule;
-import io.github.ajetli.subway.schedule.ScheduleParser;
 import io.github.ajetli.subway.schedule.TestScheduleZip;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -88,8 +87,7 @@ class TripMatcherTest {
     }
 
     private void rebuildMatcher() throws Exception {
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), scheduleFiles);
-        Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        Schedule schedule = TestScheduleZip.parse(tempFolder, scheduleFiles);
         matcher = new TripMatcher(schedule);
     }
 

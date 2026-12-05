@@ -48,7 +48,7 @@ class ScheduleStoreTest {
                 1,LATE_NIGHT_1..S03R,Weekday,"South Ferry, ""Whitehall""\",1,1..S03R
                 1,NO_SHAPE_TRIP,Weekday,South Ferry,1,
                 """);
-        Schedule saved = parse(files);
+        Schedule saved = TestScheduleZip.parse(tempFolder, files);
 
         store.saveNewVersion(saved, "test.zip", "test-hash");
         Schedule loaded = store.loadNewestVersion().orElseThrow();
@@ -75,10 +75,10 @@ class ScheduleStoreTest {
 
         Map<String, String> withoutShapes = TestScheduleZip.validFiles();
         withoutShapes.put("shapes.txt", "shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon\n");
-        store.saveNewVersion(parse(withoutShapes), "no-shapes.zip", "hash-1");
+        store.saveNewVersion(TestScheduleZip.parse(tempFolder, withoutShapes), "no-shapes.zip", "hash-1");
         assertFalse(store.newestVersionHasShapes());
 
-        store.saveNewVersion(parse(TestScheduleZip.validFiles()), "with-shapes.zip", "hash-2");
+        store.saveNewVersion(TestScheduleZip.parse(tempFolder), "with-shapes.zip", "hash-2");
         assertTrue(store.newestVersionHasShapes());
     }
 
@@ -92,7 +92,7 @@ class ScheduleStoreTest {
     @Test
     void findsTheNewestVersionsContentHash() throws Exception {
         assertTrue(store.findNewestContentHash().isEmpty());
-        Schedule schedule = parse(TestScheduleZip.validFiles());
+        Schedule schedule = TestScheduleZip.parse(tempFolder);
         store.saveNewVersion(schedule, "older.zip", "older-hash");
         store.saveNewVersion(schedule, "newer.zip", "newer-hash");
 
@@ -101,14 +101,14 @@ class ScheduleStoreTest {
 
     @Test
     void loadsTheNewestVersion() throws Exception {
-        store.saveNewVersion(parse(TestScheduleZip.validFiles()), "older.zip", "older-hash");
+        store.saveNewVersion(TestScheduleZip.parse(tempFolder), "older.zip", "older-hash");
         Map<String, String> newerFiles = TestScheduleZip.validFiles();
         newerFiles.put("transfers.txt", """
                 from_stop_id,to_stop_id,transfer_type,min_transfer_time
                 101,101,2,180
                 103,103,2,120
                 """);
-        store.saveNewVersion(parse(newerFiles), "newer.zip", "newer-hash");
+        store.saveNewVersion(TestScheduleZip.parse(tempFolder, newerFiles), "newer.zip", "newer-hash");
 
         Schedule loaded = store.loadNewestVersion().orElseThrow();
 
@@ -117,7 +117,7 @@ class ScheduleStoreTest {
 
     @Test
     void deletingOldVersionsRemovesTheirRowsFromEveryTable() throws Exception {
-        Schedule schedule = parse(TestScheduleZip.validFiles());
+        Schedule schedule = TestScheduleZip.parse(tempFolder);
         long firstVersion = store.saveNewVersion(schedule, "first.zip", "first-hash");
         long secondVersion = store.saveNewVersion(schedule, "second.zip", "second-hash");
         long thirdVersion = store.saveNewVersion(schedule, "third.zip", "third-hash");
@@ -133,7 +133,7 @@ class ScheduleStoreTest {
 
     @Test
     void attachesStationGroupsWhenLoadingFromPostgres() throws Exception {
-        Schedule saved = parse(TestScheduleZip.validFiles());
+        Schedule saved = TestScheduleZip.parse(tempFolder);
         store.saveNewVersion(saved, "grouped.zip", "grouped-hash");
         ScheduleStore groupedStore = new ScheduleStore(database.config(), StationGroups.parse("293 294"));
 
@@ -141,10 +141,5 @@ class ScheduleStoreTest {
 
         assertEquals("293+294", loaded.groupIdOf("293"));
         assertEquals("293+294", loaded.groupIdOf("294"));
-    }
-
-    private Schedule parse(Map<String, String> files) throws Exception {
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule-" + System.nanoTime() + ".zip"), files);
-        return ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
     }
 }

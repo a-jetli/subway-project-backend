@@ -1,17 +1,15 @@
 package io.github.ajetli.subway.alerts;
 
 import io.github.ajetli.subway.schedule.Direction;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Finds the closures in MTA's subway alerts feed (the JSON version).
+ * Finds the closures in one alert from MTA's subway alerts feed (the JSON version). AlertParser calls it for each alert.
  *
  * The standard GTFS-realtime "effect" field is always UNKNOWN_EFFECT here. What an alert means is in MTA's own
  * alert_type: "Suspended" or "Part Suspended", with "Planned - " in front for planned work. Everything else
@@ -21,28 +19,17 @@ public class ClosedTrackParser {
 
     private static final Set<String> WHOLE_LINE_TYPES = Set.of("Suspended", "Planned - Suspended");
     private static final Set<String> PART_LINE_TYPES = Set.of("Part Suspended", "Planned - Part Suspended");
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private ClosedTrackParser() {
     }
 
-    public static ClosedTrack parse(byte[] alertsJson) {
-        List<Closure> closures = new ArrayList<>();
-        for (JsonNode entity : JSON.readTree(alertsJson).path("entity")) {
-            addClosures(entity.path("alert"), closures);
-        }
-        return new ClosedTrack(closures);
-    }
-
-    private static void addClosures(JsonNode alert, List<Closure> closures) {
-        String type = alert.path("transit_realtime.mercury_alert").path("alert_type").asString("");
+    static void addClosures(JsonNode alert, String type, String text, List<String> routeIds, List<Closure> closures) {
         boolean isWholeLine = WHOLE_LINE_TYPES.contains(type);
         if (!isWholeLine && !PART_LINE_TYPES.contains(type)) {
             return;
         }
         JsonNode activePeriods = alert.path("active_period");
-        String text = AlertParser.englishText(alert.path("header_text"));
-        for (String routeId : AlertParser.routeIdsIn(alert)) {
+        for (String routeId : routeIds) {
             Map<String, Set<Direction>> closedAt = stationsListedFor(routeId, alert);
             if (!isWholeLine && closedAt.isEmpty()) {
                 // A part closure with no stations listed closes nothing: we can't tell which part, and closing the

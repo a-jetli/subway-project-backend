@@ -4,9 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
+import io.github.ajetli.subway.StderrCapture;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -105,19 +103,15 @@ class StationGroupsTest {
                 164 999 # 999 is not in the schedule
                 """);
 
-        ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
-        PrintStream originalErr = System.err;
+        StderrCapture errBytes = new StderrCapture();
         Schedule schedule;
-        try (PrintStream capturedErr = new PrintStream(errBytes, true, StandardCharsets.UTF_8)) {
-            System.setErr(capturedErr);
+        try (errBytes) {
             schedule = threeComplexSchedule(groups);
-        } finally {
-            System.setErr(originalErr);
         }
 
         assertEquals("164", schedule.groupIdOf("164"));
         assertTrue(schedule.findGroup("164+999").isEmpty());
-        String warning = errBytes.toString(StandardCharsets.UTF_8);
+        String warning = errBytes.text();
         assertTrue(warning.contains("164+999"));
         assertTrue(warning.contains("999"));
     }

@@ -29,9 +29,8 @@ public class AlertsUpdater {
         // This runs on a timer. An exception that escaped would silently cancel every future run, so nothing escapes.
         try {
             byte[] json = feed.downloadJson();
-            List<Alert> alerts = AlertParser.parse(json);
-            ClosedTrack closedTrack = ClosedTrackParser.parse(json);
-            latest = new AlertsSnapshot(alerts, closedTrack, Instant.now());
+            AlertParser.ParsedAlerts parsed = AlertParser.parse(json);
+            latest = new AlertsSnapshot(parsed.alerts(), parsed.closedTrack(), Instant.now());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {

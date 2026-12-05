@@ -405,11 +405,7 @@ public class ScheduleStore {
                         rows.getInt("stop_sequence"),
                         rows.getInt("arrival_seconds"),
                         rows.getInt("departure_seconds"));
-                List<StopTime> tripStopTimes = stopTimesByTripId.get(trip.tripId());
-                if (tripStopTimes == null) {
-                    tripStopTimes = new ArrayList<>();
-                    stopTimesByTripId.put(trip.tripId(), tripStopTimes);
-                }
+                List<StopTime> tripStopTimes = stopTimesByTripId.computeIfAbsent(trip.tripId(), ignored -> new ArrayList<>());
                 tripStopTimes.add(stopTime);
             }
         }
@@ -506,11 +502,7 @@ public class ScheduleStore {
                         rows.getInt("sequence"),
                         rows.getDouble("latitude"),
                         rows.getDouble("longitude"));
-                List<ShapePoint> points = shapePointsByShapeId.get(shapeId);
-                if (points == null) {
-                    points = new ArrayList<>();
-                    shapePointsByShapeId.put(shapeId, points);
-                }
+                List<ShapePoint> points = shapePointsByShapeId.computeIfAbsent(shapeId, ignored -> new ArrayList<>());
                 points.add(point);
             }
         }

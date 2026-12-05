@@ -9,9 +9,9 @@ import java.util.List;
  * Runs of one pattern in which no train ever overtakes another, in the order they run, and for which the same
  * stretches of track are closed.
  *
- * The planners board the first train to leave. That's only safe when leaving first also means arriving first
+ * The planner boards the first train to leave. That's only safe when leaving first also means arriving first
  * everywhere. If one train overtakes another, or only one of them meets a closure, Timetable puts the two in
- * different groups, and the planners try both.
+ * different groups, and the planner try both.
  */
 class RunGroup {
 
@@ -65,9 +65,5 @@ class RunGroup {
             return null;
         }
         return runs.get(low);
-    }
-
-    int size() {
-        return runs.size();
     }
 }

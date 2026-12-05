@@ -5,9 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
+import io.github.ajetli.subway.StderrCapture;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -24,9 +22,7 @@ class ScheduleParserTest {
 
     @Test
     void readsEveryFileInTheZip() throws Exception {
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), TestScheduleZip.validFiles());
-
-        Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        Schedule schedule = TestScheduleZip.parse(tempFolder);
 
         assertEquals(4, schedule.stopCount());
         assertEquals(1, schedule.routeCount());
@@ -41,9 +37,7 @@ class ScheduleParserTest {
 
     @Test
     void linksPlatformsToTheirStation() throws Exception {
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), TestScheduleZip.validFiles());
-
-        Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        Schedule schedule = TestScheduleZip.parse(tempFolder);
         Stop station = schedule.findStop("101").orElseThrow();
         Stop southboundPlatform = schedule.findStop("101S").orElseThrow();
 
@@ -54,9 +48,7 @@ class ScheduleParserTest {
 
     @Test
     void readsTripDirectionFromMtaDirectionId() throws Exception {
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), TestScheduleZip.validFiles());
-
-        Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        Schedule schedule = TestScheduleZip.parse(tempFolder);
         Trip trip = schedule.findTrip("LATE_NIGHT_1..S03R").orElseThrow();
 
         assertEquals(Direction.SOUTH, trip.direction());
@@ -67,9 +59,7 @@ class ScheduleParserTest {
     void returnsShapePointsInSequenceOrderAndAllowsEmptyTripShapeId() throws Exception {
         Map<String, String> files = TestScheduleZip.validFiles();
         files.put("trips.txt", files.get("trips.txt") + "1,NO_SHAPE_TRIP,Weekday,South Ferry,1,\n");
-        Path zip = TestScheduleZip.write(tempFolder.resolve("shapes-order.zip"), files);
-
-        Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        Schedule schedule = TestScheduleZip.parse(tempFolder, files);
         List<ShapePoint> points = schedule.shapePoints("1..S03R");
 
         assertEquals(5, points.size());
@@ -80,9 +70,7 @@ class ScheduleParserTest {
 
     @Test
     void returnsStopTimesInStopOrderWithTimesPastMidnight() throws Exception {
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), TestScheduleZip.validFiles());
-
-        Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        Schedule schedule = TestScheduleZip.parse(tempFolder);
         List<StopTime> stopTimes = schedule.stopTimesForTrip("LATE_NIGHT_1..S03R");
 
         StopTime firstStop = stopTimes.get(0);
@@ -95,9 +83,7 @@ class ScheduleParserTest {
 
     @Test
     void readsComplexesAndSignLabelsFromTheStationsFile() throws Exception {
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), TestScheduleZip.validFiles());
-
-        Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        Schedule schedule = TestScheduleZip.parse(tempFolder);
         StationComplex complex = schedule.findComplex("293").orElseThrow();
 
         assertEquals(2, schedule.complexCount());
@@ -122,14 +108,10 @@ class ScheduleParserTest {
                 101,293,Last Stop,Manhattan
                 """);
 
-        ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
-        PrintStream originalErr = System.err;
+        StderrCapture errBytes = new StderrCapture();
         Schedule schedule;
-        try (PrintStream capturedErr = new PrintStream(errBytes, true, StandardCharsets.UTF_8)) {
-            System.setErr(capturedErr);
+        try (errBytes) {
             schedule = ScheduleParser.parse(zip, onlyOneStation);
-        } finally {
-            System.setErr(originalErr);
         }
 
         assertEquals("unlisted-103", schedule.complexIdOf("103"));
@@ -137,16 +119,14 @@ class ScheduleParserTest {
         assertEquals(List.of("101"), schedule.findComplex("293").orElseThrow().stationIds());
         assertEquals(List.of("293"), schedule.findComplex("unlisted-293").orElseThrow().stationIds());
         assertTrue(schedule.directionLabel("103", Direction.SOUTH).isEmpty());
-        String warning = errBytes.toString(StandardCharsets.UTF_8);
+        String warning = errBytes.text();
         assertTrue(warning.contains("103"));
         assertTrue(warning.contains("293"));
     }
 
     @Test
     void knowsWhichDaysAServiceRuns() throws Exception {
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), TestScheduleZip.validFiles());
-
-        Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        Schedule schedule = TestScheduleZip.parse(tempFolder);
         LocalDate monday = LocalDate.of(2026, 11, 23);
         LocalDate saturday = LocalDate.of(2026, 11, 28);
         LocalDate thanksgivingRemovedInCalendarDates = LocalDate.of(2026, 11, 26);
@@ -166,18 +146,14 @@ class ScheduleParserTest {
                 trip_id,stop_id,arrival_time,departure_time,stop_sequence
                 LATE_NIGHT_1..S03R,999S,23:59:00,23:59:00,1
                 """);
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), files);
-
-        assertThrows(MalformedScheduleException.class, () -> ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder)));
+        assertThrows(MalformedScheduleException.class, () -> TestScheduleZip.parse(tempFolder, files));
     }
 
     @Test
     void rejectsAZipWithAMissingFile() throws Exception {
         Map<String, String> files = TestScheduleZip.validFiles();
         files.remove("trips.txt");
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), files);
-
-        assertThrows(MalformedScheduleException.class, () -> ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder)));
+        assertThrows(MalformedScheduleException.class, () -> TestScheduleZip.parse(tempFolder, files));
     }
 
     @Test
@@ -188,10 +164,8 @@ class ScheduleParserTest {
                     trip_id,stop_id,arrival_time,departure_time,stop_sequence
                     LATE_NIGHT_1..S03R,101S,%s,%s,1
                     """.formatted(badTime, badTime));
-            Path zip = TestScheduleZip.write(tempFolder.resolve("bad-time-" + System.nanoTime() + ".zip"), files);
-
             assertThrows(MalformedScheduleException.class,
-                    () -> ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder)),
+                    () -> TestScheduleZip.parse(tempFolder, files),
                     "expected rejection for time " + badTime);
         }
     }
@@ -203,9 +177,7 @@ class ScheduleParserTest {
                 from_stop_id,to_stop_id,transfer_type,min_transfer_time
                 101,103,2,-10
                 """);
-        Path zip = TestScheduleZip.write(tempFolder.resolve("negative-transfer.zip"), files);
-
         assertThrows(MalformedScheduleException.class,
-                () -> ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder)));
+                () -> TestScheduleZip.parse(tempFolder, files));
     }
 }

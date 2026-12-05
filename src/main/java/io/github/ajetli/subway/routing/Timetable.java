@@ -19,12 +19,12 @@ import java.util.Map;
  * The train runs that happen in one stretch of time, with real clock times, for one search.
  *
  * A Trip is a timetable entry that runs on many days. A Run is one trip on one day. Times are seconds
- * since 1970 in UTC (epoch seconds), plain longs, because the planners compare millions of them.
+ * since 1970 in UTC (epoch seconds), plain longs, because the planner compares millions of them.
  */
 public class Timetable {
 
     /**
-     * The planners count in whole seconds. A rider asking at 8:00:00.5 can't catch a train leaving at 8:00:00,
+     * The planner counts in whole seconds. A rider asking at 8:00:00.5 can't catch a train leaving at 8:00:00,
      * so a time with a fraction of a second rounds up, never down.
      */
     static Instant roundUpToWholeSecond(Instant time) {
@@ -39,7 +39,7 @@ public class Timetable {
      * One trip on one service day. arrivals[i] and departures[i] are at the pattern's i-th station.
      * closedInto[i] says the track from the station before it is closed when this train would use it.
      */
-    public record Run(Trip trip, LocalDate serviceDate, long[] arrivals, long[] departures, boolean[] closedInto) {
+    public record Run(Trip trip, long[] arrivals, long[] departures, boolean[] closedInto) {
     }
 
     // Departure order. The rest only breaks ties, so the same search always gives the same answer.
@@ -121,7 +121,7 @@ public class Timetable {
             arrivals[index] = serviceDay.start() + stopTime.arrivalSecondsAfterMidnight();
             departures[index] = serviceDay.start() + stopTime.departureSecondsAfterMidnight();
         }
-        return new Run(trip, serviceDay.date(), arrivals, departures, closedInto(pattern, trip, departures));
+        return new Run(trip, arrivals, departures, closedInto(pattern, trip, departures));
     }
 
     private boolean[] closedInto(Pattern pattern, Trip trip, long[] departures) {
@@ -161,15 +161,5 @@ public class Timetable {
     /** The pattern's runs, split so that no train overtakes another inside a group. Empty if none run. */
     List<RunGroup> runGroups(Pattern pattern) {
         return runGroupsByPattern.getOrDefault(pattern, List.of());
-    }
-
-    public int runCount() {
-        int total = 0;
-        for (List<RunGroup> groups : runGroupsByPattern.values()) {
-            for (RunGroup group : groups) {
-                total += group.size();
-            }
-        }
-        return total;
     }
 }

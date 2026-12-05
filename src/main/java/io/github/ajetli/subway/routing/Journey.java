@@ -31,7 +31,6 @@ public record Journey(Instant askedFor, Instant departure, Instant arrival, int 
             String fromStationName,
             Instant departure,
             String toStationId,
-            String toStationName,
             Instant arrival,
             List<RideStop> stops) {
     }
@@ -91,7 +90,7 @@ public record Journey(Instant askedFor, Instant departure, Instant arrival, int 
         }
         Leg laterWalk = new Leg(LegType.WALK, null, null, null, null,
                 null, null, walk.departure().plus(idle),
-                walk.toStationId(), walk.toStationName(), walk.arrival().plus(idle), walk.stops());
+                walk.toStationId(), walk.arrival().plus(idle), walk.stops());
         List<Leg> newLegs = new ArrayList<>(legs);
         newLegs.set(0, laterWalk);
         return new Journey(askedFor, laterWalk.departure(), arrival, rides, newLegs);
@@ -99,9 +98,5 @@ public record Journey(Instant askedFor, Instant departure, Instant arrival, int 
 
     Journey askedFor(Instant newAskedFor) {
         return new Journey(newAskedFor, departure, arrival, rides, legs);
-    }
-
-    public Duration duration() {
-        return Duration.between(departure, arrival);
     }
 }

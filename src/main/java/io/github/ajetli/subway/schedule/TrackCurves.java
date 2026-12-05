@@ -154,11 +154,7 @@ public class TrackCurves {
             if (path.size() < 2) {
                 continue;
             }
-            Set<List<String>> routePaths = pathsByRouteId.get(trip.routeId());
-            if (routePaths == null) {
-                routePaths = new HashSet<>();
-                pathsByRouteId.put(trip.routeId(), routePaths);
-            }
+            Set<List<String>> routePaths = pathsByRouteId.computeIfAbsent(trip.routeId(), ignored -> new HashSet<>());
             routePaths.add(path);
         }
         Map<StationPair, OrderedPair> orientations = new HashMap<>();

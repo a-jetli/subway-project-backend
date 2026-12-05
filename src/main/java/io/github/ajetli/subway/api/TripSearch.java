@@ -164,7 +164,7 @@ class TripSearch {
     }
 
     private End parsePlace(String name, String text) throws BadRequestException {
-        String[] parts = text.split(",");
+        String[] parts = text.split(",", -1);
         if (parts.length != 2) {
             throw new BadRequestException(name + " must be latitude,longitude, like 40.7484,-73.9857.");
         }

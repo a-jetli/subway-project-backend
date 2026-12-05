@@ -6,9 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.ajetli.subway.StderrCapture;
 import io.github.ajetli.subway.TestDatabase;
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -166,17 +165,13 @@ class ScheduleUpdaterTest {
         Schedule first = updaterWithFailingDelete.currentSchedule();
         server.respondWith(200, TestScheduleZip.toBytes(filesWithTransfers(2)));
 
-        ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
-        PrintStream originalErr = System.err;
-        try (PrintStream capturedErr = new PrintStream(errBytes, true, StandardCharsets.UTF_8)) {
-            System.setErr(capturedErr);
+        StderrCapture errBytes = new StderrCapture();
+        try (errBytes) {
             updaterWithFailingDelete.downloadAndSwitch();
-        } finally {
-            System.setErr(originalErr);
         }
 
         assertNotSame(first, updaterWithFailingDelete.currentSchedule());
-        String log = errBytes.toString(StandardCharsets.UTF_8);
+        String log = errBytes.text();
         assertFalse(log.contains("keeping the current schedule"));
         assertTrue(log.contains("delete failed"));
     }

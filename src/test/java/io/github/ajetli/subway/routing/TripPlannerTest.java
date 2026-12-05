@@ -3,8 +3,9 @@ package io.github.ajetli.subway.routing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.ajetli.subway.alerts.AlertParser;
 import io.github.ajetli.subway.alerts.ClosedTrack;
-import io.github.ajetli.subway.alerts.ClosedTrackParser;
+import io.github.ajetli.subway.alerts.TestAlerts;
 import io.github.ajetli.subway.schedule.ScheduleParser;
 import io.github.ajetli.subway.schedule.TestScheduleZip;
 import java.nio.file.Files;
@@ -110,17 +111,17 @@ class TripPlannerTest {
     }
 
     private static ClosedTrack closedAt(String routeId, String stationId, String text) throws Exception {
-        return ClosedTrackParser.parse(("{\"entity\":[{\"alert\":{\"active_period\":[{\"start\":1}],\"informed_entity\":[{\"route_id\":\""
-                + routeId + "\",\"stop_id\":\"" + stationId + "\"}],\"header_text\":{\"translation\":[{\"text\":\"" + text
-                + "\",\"language\":\"en\"}]},\"transit_realtime.mercury_alert\":{\"alert_type\":\"Part Suspended\"}}}]}").getBytes());
+        String entity = "{\"route_id\":\"" + routeId + "\",\"stop_id\":\"" + stationId + "\"}";
+        return AlertParser.parse(TestAlerts.alertJson("Part Suspended", entity, "{\"start\":1}", text).getBytes()).closedTrack();
     }
 
     @Test
     void aTrainThatWaitsOutAClosureCanBeTakenAfterItEnds() throws Exception {
         // The 2 is closed until 11 AM. The G still runs, but with the G gone the noon 2 is the first way there.
         long elevenAm = Instant.parse("2026-11-23T16:00:00Z").getEpochSecond();
-        ClosedTrack untilEleven = ClosedTrackParser.parse(("{\"entity\":[{\"alert\":{\"active_period\":[{\"start\":1,\"end\":" + elevenAm
-                + "}],\"informed_entity\":[{\"route_id\":\"2\"}],\"transit_realtime.mercury_alert\":{\"alert_type\":\"Suspended\"}}}]}").getBytes());
+        String period = "{\"start\":1,\"end\":" + elevenAm + "}";
+        ClosedTrack untilEleven = AlertParser.parse(
+                TestAlerts.alertJson("Suspended", "{\"route_id\":\"2\"}", period, null).getBytes()).closedTrack();
 
         TripPlan plan = new TripPlanner(network("", "", false)).plan(TripEnd.stations(Set.of("101")), TripEnd.stations(Set.of("104")), SEVEN_55, untilEleven);
 
@@ -136,9 +137,8 @@ class TripPlannerTest {
     }
 
     private static ClosedTrack closed(String type, String routeId, String text) throws Exception {
-        return ClosedTrackParser.parse(("{\"entity\":[{\"alert\":{\"active_period\":[{\"start\":1}],\"informed_entity\":[{\"route_id\":\""
-                + routeId + "\"}],\"header_text\":{\"translation\":[{\"text\":\"" + text + "\",\"language\":\"en\"}]},"
-                + "\"transit_realtime.mercury_alert\":{\"alert_type\":\"" + type + "\"}}}]}").getBytes());
+        String entity = "{\"route_id\":\"" + routeId + "\"}";
+        return AlertParser.parse(TestAlerts.alertJson(type, entity, "{\"start\":1}", text).getBytes()).closedTrack();
     }
 
     private TripPlanner planner(String extraTrips, String extraTimes) throws Exception {

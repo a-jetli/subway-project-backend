@@ -7,18 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
-import com.sun.net.httpserver.HttpServer;
+import io.github.ajetli.subway.TestHttpServer;
 import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.time.Duration;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,29 +50,9 @@ class ScheduleDownloaderTest {
     }
 
     private void checkStalledBody(String stalledPath) throws Exception {
-        HttpServer stalledServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        CountDownLatch releaseBody = new CountDownLatch(1);
-        ExecutorService executor = Executors.newCachedThreadPool();
-        stalledServer.setExecutor(executor);
-        stalledServer.createContext("/", exchange -> {
-            try (exchange) {
-                exchange.sendResponseHeaders(200, 100);
-                exchange.getResponseBody().write(new byte[1]);
-                exchange.getResponseBody().flush();
-                if (exchange.getRequestURI().getPath().equals(stalledPath)) {
-                    try {
-                        releaseBody.await();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                } else {
-                    exchange.getResponseBody().write(new byte[99]);
-                }
-            }
-        });
-        stalledServer.start();
-        try (HttpClient client = HttpClient.newHttpClient()) {
-            URI baseUrl = URI.create("http://127.0.0.1:" + stalledServer.getAddress().getPort());
+        try (TestHttpServer stalledServer = TestHttpServer.stalledBody(stalledPath);
+                HttpClient client = HttpClient.newHttpClient()) {
+            URI baseUrl = stalledServer.url();
             ScheduleDownloader stalledDownloader = new ScheduleDownloader(client, baseUrl.resolve("/schedule.zip"),
                     baseUrl.resolve("/stations.csv"), downloadFolder, Duration.ofMillis(500));
 
@@ -84,11 +60,6 @@ class ScheduleDownloaderTest {
                     assertThrows(IOException.class, stalledDownloader::download));
 
             assertFolderIsEmpty();
-        } finally {
-            releaseBody.countDown();
-            stalledServer.stop(0);
-            executor.shutdownNow();
-            executor.close();
         }
     }
 

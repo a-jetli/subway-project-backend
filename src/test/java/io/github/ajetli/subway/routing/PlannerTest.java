@@ -43,13 +43,6 @@ class PlannerTest {
         assertEquals(Instant.parse("2026-11-23T13:20:00Z"), journeys.get(0).arrival());
         assertEquals(2, journeys.get(1).rides());
         assertEquals(Instant.parse("2026-11-23T13:15:00Z"), journeys.get(1).arrival());
-    }
-
-    @Test
-    void theFastestOptionTakesTheTransfer() throws Exception {
-        TransitNetwork network = buildNetwork(60);
-
-        List<Journey> journeys = new RaptorPlanner(network).plan(timetable(network), TripEnd.stations(Set.of("101")), TripEnd.stations(Set.of("104")), MONDAY_7_55);
         Journey journey = journeys.get(journeys.size() - 1);
 
         assertEquals(Instant.parse("2026-11-23T13:15:00Z"), journey.arrival());
@@ -91,7 +84,7 @@ class PlannerTest {
     @Test
     void walkingIsNeverTheAnswerEvenWhenItIsFaster() throws Exception {
         // Walking from 101 to 103 takes 1 minute (7:56). The 1 gets there at 8:10, and that's the answer.
-        TransitNetwork network = buildNetwork("101,103,2,60\n", "");
+        TransitNetwork network = buildNetwork("101,103,2,60\n", "", "");
 
         List<Journey> journeys = new RaptorPlanner(network).plan(timetable(network), TripEnd.stations(Set.of("101")), TripEnd.stations(Set.of("103")), MONDAY_7_55);
 
@@ -128,7 +121,7 @@ class PlannerTest {
     @Test
     void twoWalksInARowBecomeOneWalk() throws Exception {
         // 101 to 103 is a one-minute walk, and 103 to 104 another.
-        TransitNetwork network = buildNetwork("101,103,2,60\n103,104,2,60\n", "");
+        TransitNetwork network = buildNetwork("101,103,2,60\n103,104,2,60\n", "", "");
 
         assertTrue(network.walksFrom("101").contains(new TransitNetwork.Walk("104", 120)));
     }
@@ -186,7 +179,7 @@ class PlannerTest {
     @Test
     void twoTransferRowsForOneStationPairGiveOneWalkWithTheShorterTime() throws Exception {
         // One row joins the stations, the other their platforms. Both are a walk from 101 to 103.
-        TransitNetwork network = buildNetwork("101,103,2,300\n101S,103S,2,60\n", "");
+        TransitNetwork network = buildNetwork("101,103,2,300\n101S,103S,2,60\n", "", "");
 
         assertEquals(List.of(new TransitNetwork.Walk("103", 60)), network.walksFrom("101"));
     }
@@ -201,14 +194,14 @@ class PlannerTest {
     @Test
     void stationsInOneComplexAreWalkableEvenWithoutATransferRow() throws Exception {
         // South Ferry (1) and Whitehall St (R W) are one complex, but transfers.txt has no row joining them.
-        TransitNetwork network = buildNetwork("", "");
+        TransitNetwork network = buildNetwork("", "", "");
         assertEquals(300, network.walksFrom("101").get(0).seconds());
         assertEquals("103", network.walksFrom("101").get(0).toStationId());
     }
 
     @Test
     void patternStopsAtAndWalksFromCannotBeModifiedByCallers() throws Exception {
-        TransitNetwork network = buildNetwork("", "");
+        TransitNetwork network = buildNetwork("", "", "");
 
         assertThrows(UnsupportedOperationException.class, () -> network.patternStopsAt("101").clear());
         assertThrows(UnsupportedOperationException.class, () -> network.walksFrom("101").clear());
@@ -312,7 +305,7 @@ class PlannerTest {
     @Test
     void aTripFromAPlaceDoesNotWalkOnThroughATransferPassage() throws Exception {
         // The place is 2 minutes from 101 only. 101 to 103 is a 1-minute passage, which would reach 103 at 7:58.
-        TransitNetwork network = buildNetwork("101,103,2,60\n", "");
+        TransitNetwork network = buildNetwork("101,103,2,60\n", "", "");
         TripEnd twoMinutesFrom101 = TripEnd.place(Map.of("101", 120));
 
         List<Journey> journeys = new RaptorPlanner(network).plan(timetable(network), twoMinutesFrom101, TripEnd.stations(Set.of("104")), MONDAY_7_55);
@@ -326,7 +319,7 @@ class PlannerTest {
     void aTripToAPlaceWalksOutFromTheStationTheTrainStopsAt() throws Exception {
         // The place is 1 minute from 104 only. Getting off at 103 (8:10) and taking the 1-minute passage to 104
         // would be two walks in a row. The 2 reaches 104 at 8:15, so 8:16 on foot is the fastest allowed.
-        TransitNetwork network = buildNetwork("103,104,2,60\n", "");
+        TransitNetwork network = buildNetwork("103,104,2,60\n", "", "");
         TripEnd oneMinuteFrom104 = TripEnd.place(Map.of("104", 60));
 
         List<Journey> journeys = new RaptorPlanner(network).plan(timetable(network), TripEnd.stations(Set.of("101")), oneMinuteFrom104, MONDAY_7_55);
@@ -377,11 +370,8 @@ class PlannerTest {
     }
 
     private TransitNetwork buildNetwork(int changeSecondsAt103) throws Exception {
-        return build("103,103,2," + changeSecondsAt103 + "\n", "", "", TestScheduleZip.writeStations(tempFolder));
-    }
-
-    private TransitNetwork buildNetwork(String transferRows, String extraTrips) throws Exception {
-        return buildNetwork(transferRows, extraTrips, "");
+        Map<String, String> files = scheduleFiles("103,103,2," + changeSecondsAt103 + "\n", "", "");
+        return networkFrom(files, TestScheduleZip.writeStations(tempFolder));
     }
 
     /** With no transfer rows, 101 and 103 are put in one complex to test the fallback walk. */
@@ -393,10 +383,6 @@ class PlannerTest {
         Path stations = Files.writeString(tempFolder.resolve("complexes.csv"),
                 "GTFS Stop ID,Complex ID,North Direction Label,South Direction Label\n"
                 + "101,293,Last Stop,Manhattan\n103," + complexOf103 + ",Van Cortlandt,Manhattan\n");
-        return build(transferRows, extraTrips, extraStopTimes, stations);
-    }
-
-    private TransitNetwork build(String transferRows, String extraTrips, String extraStopTimes, Path stations) throws Exception {
         return networkFrom(scheduleFiles(transferRows, extraTrips, extraStopTimes), stations);
     }
 

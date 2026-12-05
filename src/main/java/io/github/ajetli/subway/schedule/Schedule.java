@@ -75,11 +75,7 @@ public class Schedule {
 
     private void indexServiceChanges() {
         for (ServiceChange serviceChange : serviceChanges) {
-            Map<LocalDate, ServiceChangeType> changesByDate = serviceChangesByServiceId.get(serviceChange.serviceId());
-            if (changesByDate == null) {
-                changesByDate = new HashMap<>();
-                serviceChangesByServiceId.put(serviceChange.serviceId(), changesByDate);
-            }
+            Map<LocalDate, ServiceChangeType> changesByDate = serviceChangesByServiceId.computeIfAbsent(serviceChange.serviceId(), ignored -> new HashMap<>());
             // GTFS expects at most one row per service and date; keep the first if input repeats one.
             changesByDate.putIfAbsent(serviceChange.date(), serviceChange.type());
         }
@@ -103,11 +99,7 @@ public class Schedule {
             if (stop.isStation()) {
                 continue;
             }
-            List<Stop> platforms = platformsByStationId.get(stop.parentStationId());
-            if (platforms == null) {
-                platforms = new ArrayList<>();
-                platformsByStationId.put(stop.parentStationId(), platforms);
-            }
+            List<Stop> platforms = platformsByStationId.computeIfAbsent(stop.parentStationId(), ignored -> new ArrayList<>());
             platforms.add(stop);
         }
     }
@@ -115,11 +107,7 @@ public class Schedule {
     private void groupStopTimesByStop() {
         for (List<StopTime> tripStopTimes : stopTimesByTripId.values()) {
             for (StopTime stopTime : tripStopTimes) {
-                List<StopTime> stopTimesAtStop = stopTimesByStopId.get(stopTime.stopId());
-                if (stopTimesAtStop == null) {
-                    stopTimesAtStop = new ArrayList<>();
-                    stopTimesByStopId.put(stopTime.stopId(), stopTimesAtStop);
-                }
+                List<StopTime> stopTimesAtStop = stopTimesByStopId.computeIfAbsent(stopTime.stopId(), ignored -> new ArrayList<>());
                 stopTimesAtStop.add(stopTime);
             }
         }
@@ -130,11 +118,7 @@ public class Schedule {
             String routeId = tripsById.get(tripStopTimes.get(0).tripId()).routeId();
             for (StopTime stopTime : tripStopTimes) {
                 String stationId = stationIdOf(stopTime.stopId());
-                Set<String> routeIds = routeIdsByStationId.get(stationId);
-                if (routeIds == null) {
-                    routeIds = new TreeSet<>();
-                    routeIdsByStationId.put(stationId, routeIds);
-                }
+                Set<String> routeIds = routeIdsByStationId.computeIfAbsent(stationId, ignored -> new TreeSet<>());
                 routeIds.add(routeId);
             }
         }
@@ -151,11 +135,7 @@ public class Schedule {
                 unlistedStationIds.add(stop.stopId());
             }
             String complexId = complexIdOf(stop.stopId());
-            List<Stop> stations = stationsByComplexId.get(complexId);
-            if (stations == null) {
-                stations = new ArrayList<>();
-                stationsByComplexId.put(complexId, stations);
-            }
+            List<Stop> stations = stationsByComplexId.computeIfAbsent(complexId, ignored -> new ArrayList<>());
             stations.add(stop);
         }
         if (!unlistedStationIds.isEmpty()) {

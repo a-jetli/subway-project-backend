@@ -8,15 +8,14 @@ import com.sun.net.httpserver.HttpContext;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpPrincipal;
 import io.github.ajetli.subway.DatabaseConfig;
+import io.github.ajetli.subway.StderrCapture;
 import io.github.ajetli.subway.realtime.LivePositionStore;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.PrintStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
 class ApiServerErrorTest {
@@ -58,16 +57,13 @@ class ApiServerErrorTest {
         ApiServer server = new ApiServer(0, () -> {
             throw new IllegalStateException("Schedule unavailable");
         }, null, positionStore, null, null);
-        ByteArrayOutputStream log = new ByteArrayOutputStream();
-        PrintStream originalError = System.err;
-        try (PrintStream capturedError = new PrintStream(log, true, StandardCharsets.UTF_8)) {
-            System.setErr(capturedError);
+        StderrCapture log = new StderrCapture();
+        try (log) {
             server.handle(exchange);
         } finally {
-            System.setErr(originalError);
             server.stop();
         }
-        return log.toString(StandardCharsets.UTF_8);
+        return log.text();
     }
 
     private static class TestExchange extends HttpExchange {

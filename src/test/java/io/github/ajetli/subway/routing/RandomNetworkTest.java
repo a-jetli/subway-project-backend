@@ -2,8 +2,9 @@ package io.github.ajetli.subway.routing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.ajetli.subway.alerts.AlertParser;
 import io.github.ajetli.subway.alerts.ClosedTrack;
-import io.github.ajetli.subway.alerts.ClosedTrackParser;
+import io.github.ajetli.subway.alerts.TestAlerts;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.ScheduleParser;
 import io.github.ajetli.subway.schedule.ServiceTime;
@@ -115,10 +116,9 @@ class RandomNetworkTest {
                 informed.add("{\"route_id\":\"1\",\"stop_id\":\"A" + station + "\"" + direction + "}");
             }
         }
-        String json = "{\"entity\":[{\"alert\":{\"active_period\":[{\"start\":" + start + ",\"end\":" + end + "}],"
-                + "\"informed_entity\":[" + String.join(",", informed) + "],"
-                + "\"transit_realtime.mercury_alert\":{\"alert_type\":\"Part Suspended\"}}}]}";
-        return ClosedTrackParser.parse(json.getBytes());
+        String period = "{\"start\":" + start + ",\"end\":" + end + "}";
+        String json = TestAlerts.alertJson("Part Suspended", String.join(",", informed), period, null);
+        return AlertParser.parse(json.getBytes()).closedTrack();
     }
 
     private Schedule randomSchedule(Random random) throws Exception {

@@ -135,11 +135,7 @@ public class ScheduleParser {
                         row.getInt("stop_sequence"),
                         parseSecondsAfterMidnight(row, "arrival_time"),
                         parseSecondsAfterMidnight(row, "departure_time"));
-                List<StopTime> tripStopTimes = stopTimesByTripId.get(trip.tripId());
-                if (tripStopTimes == null) {
-                    tripStopTimes = new ArrayList<>();
-                    stopTimesByTripId.put(trip.tripId(), tripStopTimes);
-                }
+                List<StopTime> tripStopTimes = stopTimesByTripId.computeIfAbsent(trip.tripId(), ignored -> new ArrayList<>());
                 tripStopTimes.add(stopTime);
                 row = reader.readRow();
             }
@@ -251,11 +247,7 @@ public class ScheduleParser {
                         row.getInt("shape_pt_sequence"),
                         row.getDouble("shape_pt_lat"),
                         row.getDouble("shape_pt_lon"));
-                List<ShapePoint> points = shapePointsByShapeId.get(shapeId);
-                if (points == null) {
-                    points = new ArrayList<>();
-                    shapePointsByShapeId.put(shapeId, points);
-                }
+                List<ShapePoint> points = shapePointsByShapeId.computeIfAbsent(shapeId, ignored -> new ArrayList<>());
                 points.add(point);
                 row = reader.readRow();
             }

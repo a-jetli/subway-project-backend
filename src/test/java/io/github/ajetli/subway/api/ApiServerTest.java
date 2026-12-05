@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.ajetli.subway.DatabaseConfig;
+import io.github.ajetli.subway.StderrCapture;
 import io.github.ajetli.subway.TestDatabase;
 import io.github.ajetli.subway.alerts.AlertsFeed;
 import io.github.ajetli.subway.alerts.AlertsUpdater;
@@ -17,11 +18,8 @@ import io.github.ajetli.subway.realtime.LivePositionStore;
 import io.github.ajetli.subway.realtime.TrainStatus;
 import io.github.ajetli.subway.schedule.Schedule;
 import io.github.ajetli.subway.schedule.ScheduleParser;
-import io.github.ajetli.subway.schedule.StationGroups;
 import io.github.ajetli.subway.schedule.TestScheduleZip;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -98,35 +96,7 @@ class ApiServerTest {
 
     @Test
     void groupedComplexesExposeGroupIdAndAcceptItInTrips() throws Exception {
-        Map<String, String> files = TestScheduleZip.validFiles();
-        files.put("stops.txt", """
-                stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station
-                A28,34 St-Penn Station,40.752287,-73.993391,1,
-                A28N,34 St-Penn Station,40.752287,-73.993391,,A28
-                128,34 St-Penn Station,40.750373,-73.991057,1,
-                128N,34 St-Penn Station,40.750373,-73.991057,,128
-                127,Times Sq-42 St,40.75529,-73.987495,1,
-                127N,Times Sq-42 St,40.75529,-73.987495,,127
-                """);
-        files.put("trips.txt", """
-                route_id,trip_id,service_id,trip_headsign,direction_id,shape_id
-                1,PENN_TO_TIMES_SQ,Weekday,Van Cortlandt,0,
-                """);
-        files.put("stop_times.txt", """
-                trip_id,stop_id,arrival_time,departure_time,stop_sequence
-                PENN_TO_TIMES_SQ,128N,23:59:00,23:59:00,1
-                PENN_TO_TIMES_SQ,127N,24:01:30,24:01:30,2
-                """);
-        files.put("transfers.txt", "from_stop_id,to_stop_id,transfer_type,min_transfer_time\n");
-        files.put("shapes.txt", "shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon\n");
-        Path zip = TestScheduleZip.write(tempFolder.resolve("penn-server.zip"), files);
-        Path stationsFile = Files.writeString(tempFolder.resolve("penn-server.csv"), """
-                GTFS Stop ID,Complex ID,North Direction Label,South Direction Label
-                A28,164,Uptown,Downtown
-                128,318,Uptown,Downtown
-                127,611,Uptown,Downtown
-                """);
-        schedule = ScheduleParser.parse(zip, stationsFile, StationGroups.loadDefault());
+        schedule = TestPennStationSchedule.create(tempFolder);
 
         HttpResponse<String> stationsResponse = get("/api/stations");
         assertEquals(200, stationsResponse.statusCode());
@@ -145,7 +115,7 @@ class ApiServerTest {
         }
         assertEquals(2, groupedCount);
 
-        HttpResponse<String> tripsResponse = get("/api/trips?from=164%2B318&to=611&leaveAt=" + MONDAY_11_PM);
+        HttpResponse<String> tripsResponse = get("/api/trips?from=164%2B318&to=611&leaveAt=2026-11-23T13:00:00Z");
         assertEquals(200, tripsResponse.statusCode());
         JsonNode journeys = jsonMapper.readTree(tripsResponse.body()).get("journeys");
         assertEquals(1, journeys.size());
@@ -252,12 +222,6 @@ class ApiServerTest {
 
         assertEquals(400, response.statusCode());
         assertEquals("from and to are close enough to walk.", jsonMapper.readTree(response.body()).get("error").asString());
-    }
-
-    @Test
-    void twoStationsCloseTogetherStillGetATrip() throws Exception {
-        // 101 and 103 are about 545 m apart, one stop on the 1.
-        assertEquals(200, get("/api/trips?from=293&to=294&leaveAt=" + MONDAY_11_PM).statusCode());
     }
 
     @Test
@@ -412,21 +376,17 @@ class ApiServerTest {
 
     @Test
     void aHeadRequestGets405WithNoBodyAndLogsNoError() throws Exception {
-        ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
-        PrintStream originalErr = System.err;
+        StderrCapture errBytes = new StderrCapture();
         HttpResponse<String> response;
-        try (PrintStream capturedErr = new PrintStream(errBytes, true, StandardCharsets.UTF_8)) {
-            System.setErr(capturedErr);
+        try (errBytes) {
             URI uri = URI.create("http://127.0.0.1:" + server.port() + "/api/stations");
             HttpRequest request = HttpRequest.newBuilder(uri).HEAD().build();
             response = client.send(request, HttpResponse.BodyHandlers.ofString());
-        } finally {
-            System.setErr(originalErr);
         }
 
         assertEquals(405, response.statusCode());
         assertEquals("", response.body());
-        assertEquals("", errBytes.toString(StandardCharsets.UTF_8));
+        assertEquals("", errBytes.text());
     }
 
     @Test

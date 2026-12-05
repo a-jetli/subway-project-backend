@@ -56,11 +56,7 @@ public class TripMatcher {
         Map<String, List<LiveTrip>> trainsById = new HashMap<>();
         for (LiveTrip liveTrip : liveTrips) {
             String key = liveTrainGroupKey(liveTrip);
-            List<LiveTrip> sameId = trainsById.get(key);
-            if (sameId == null) {
-                sameId = new ArrayList<>();
-                trainsById.put(key, sameId);
-            }
+            List<LiveTrip> sameId = trainsById.computeIfAbsent(key, ignored -> new ArrayList<>());
             sameId.add(liveTrip);
         }
         List<MatchedTrain> matched = new ArrayList<>();
@@ -464,11 +460,7 @@ public class TripMatcher {
     }
 
     private static void addToGroup(Map<String, List<Trip>> groups, String key, Trip trip) {
-        List<Trip> group = groups.get(key);
-        if (group == null) {
-            group = new ArrayList<>();
-            groups.put(key, group);
-        }
+        List<Trip> group = groups.computeIfAbsent(key, ignored -> new ArrayList<>());
         group.add(trip);
     }
 }

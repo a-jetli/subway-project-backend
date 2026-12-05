@@ -13,13 +13,13 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * The parts of a Schedule both trip planners need, arranged for searching. Built once per schedule.
+ * The parts of a Schedule the trip planner needs, arranged for searching. Built once per schedule.
  *
  * Trips that stop at exactly the same stations in the same order share a Pattern. The 1 train has a
  * handful of patterns (full run, short turns, each direction) shared by thousands of trips, so a planner
  * looks at "the 1 local, southbound" once instead of at every trip separately.
  *
- * Planners work with stations, not platforms: arriving on 127S and leaving from 127N are both "station 127".
+ * The planner works with stations, not platforms: arriving on 127S and leaving from 127N are both "station 127".
  */
 public class TransitNetwork {
 
@@ -122,7 +122,7 @@ public class TransitNetwork {
     }
 
     /**
-     * Both planners take at most one walk between trains, so walking A to B and then B to C has to be listed
+     * The planner takes at most one walk between trains, so walking A to B and then B to C has to be listed
      * as its own walk from A to C. Keeps going until no pair of walks gives a new or shorter one.
      */
     private void addWalksThatChainOtherWalks() {

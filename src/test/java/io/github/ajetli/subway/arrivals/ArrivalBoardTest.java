@@ -8,7 +8,6 @@ import io.github.ajetli.subway.realtime.LiveTrip;
 import io.github.ajetli.subway.realtime.TripMatcher;
 import io.github.ajetli.subway.schedule.Direction;
 import io.github.ajetli.subway.schedule.Schedule;
-import io.github.ajetli.subway.schedule.ScheduleParser;
 import io.github.ajetli.subway.schedule.TestScheduleZip;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -72,8 +71,7 @@ class ArrivalBoardTest {
                 service_id,date,exception_type
                 Extra,20261123,1
                 """);
-        Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), files);
-        Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        Schedule schedule = TestScheduleZip.parse(tempFolder, files);
         board = new ArrivalBoard(schedule, new TripMatcher(schedule));
     }
 
@@ -198,8 +196,7 @@ class ArrivalBoardTest {
                 DWELL-Weekday-00_048000_1..S03R,101S,08:00:00,08:02:00,1
                 DWELL-Weekday-00_048000_1..S03R,103S,08:04:00,08:04:00,2
                 """);
-        Path zip = TestScheduleZip.write(tempFolder.resolve("dwell.zip"), files);
-        Schedule dwellSchedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
+        Schedule dwellSchedule = TestScheduleZip.parse(tempFolder, files);
         ArrivalBoard dwellBoard = new ArrivalBoard(dwellSchedule, new TripMatcher(dwellSchedule));
 
         Instant whileBoarding = Instant.parse("2026-11-23T13:01:00Z");

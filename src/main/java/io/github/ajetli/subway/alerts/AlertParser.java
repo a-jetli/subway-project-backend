@@ -8,7 +8,7 @@ import java.util.TreeSet;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Reads every alert in MTA's subway alerts feed (the JSON version). ClosedTrackParser reads only the closures. */
+/** Reads the alerts and closed track from one MTA subway alerts download. */
 public class AlertParser {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -16,12 +16,19 @@ public class AlertParser {
     private AlertParser() {
     }
 
-    public static List<Alert> parse(byte[] alertsJson) {
+    /** The alerts and the track they close, read in one pass over the feed. */
+    public record ParsedAlerts(List<Alert> alerts, ClosedTrack closedTrack) {
+    }
+
+    public static ParsedAlerts parse(byte[] alertsJson) {
         List<Alert> alerts = new ArrayList<>();
+        List<Closure> closures = new ArrayList<>();
         for (JsonNode entity : JSON.readTree(alertsJson).path("entity")) {
-            alerts.add(toAlert(entity));
+            Alert alert = toAlert(entity);
+            alerts.add(alert);
+            ClosedTrackParser.addClosures(entity.path("alert"), alert.type(), alert.headline(), alert.routeIds(), closures);
         }
-        return alerts;
+        return new ParsedAlerts(alerts, new ClosedTrack(closures));
     }
 
     private static Alert toAlert(JsonNode entity) {
@@ -32,8 +39,8 @@ public class AlertParser {
                 mtaFields.path("alert_type").asString(""),
                 englishText(alert.path("header_text")),
                 englishText(alert.path("description_text")),
-                List.copyOf(routeIdsIn(alert)),
-                List.copyOf(stationIdsIn(alert)),
+                List.copyOf(idsIn(alert, "route_id")),
+                List.copyOf(idsIn(alert, "stop_id")),
                 activePeriods(alert, mtaFields));
     }
 
@@ -42,7 +49,7 @@ public class AlertParser {
         for (JsonNode period : alert.path("active_period")) {
             Instant start = Instant.ofEpochSecond(period.path("start").asLong(0));
             Instant end = Instant.MAX;
-            if (period.has("end")) {
+            if (period.hasNonNull("end")) {
                 end = Instant.ofEpochSecond(period.path("end").asLong());
             }
             periods.add(new ActivePeriod(start, end));
@@ -55,28 +62,18 @@ public class AlertParser {
         return periods;
     }
 
-    static Set<String> routeIdsIn(JsonNode alert) {
-        Set<String> routeIds = new TreeSet<>();
+    private static Set<String> idsIn(JsonNode alert, String field) {
+        Set<String> ids = new TreeSet<>();
         for (JsonNode informed : alert.path("informed_entity")) {
-            if (informed.has("route_id")) {
-                routeIds.add(informed.path("route_id").asString());
+            if (informed.has(field)) {
+                ids.add(informed.path(field).asString());
             }
         }
-        return routeIds;
-    }
-
-    private static Set<String> stationIdsIn(JsonNode alert) {
-        Set<String> stationIds = new TreeSet<>();
-        for (JsonNode informed : alert.path("informed_entity")) {
-            if (informed.has("stop_id")) {
-                stationIds.add(informed.path("stop_id").asString());
-            }
-        }
-        return stationIds;
+        return ids;
     }
 
     /** The plain English text of a GTFS-realtime translated string. MTA also sends an HTML copy, which is skipped. */
-    static String englishText(JsonNode translatedString) {
+    private static String englishText(JsonNode translatedString) {
         for (JsonNode translation : translatedString.path("translation")) {
             if (translation.path("language").asString("").equals("en")) {
                 return translation.path("text").asString("");

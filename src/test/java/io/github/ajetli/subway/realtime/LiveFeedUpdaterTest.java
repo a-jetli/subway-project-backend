@@ -14,9 +14,8 @@ import com.google.transit.realtime.GtfsRealtime.TripDescriptor;
 import com.google.transit.realtime.GtfsRealtime.VehiclePosition;
 import com.sun.net.httpserver.HttpServer;
 import io.github.ajetli.subway.DatabaseConfig;
-import java.io.ByteArrayOutputStream;
+import io.github.ajetli.subway.StderrCapture;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.net.Authenticator;
 import java.net.CookieHandler;
 import java.net.InetSocketAddress;
@@ -34,8 +33,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -106,19 +105,15 @@ class LiveFeedUpdaterTest {
         Instant now = Instant.now();
         LiveFeedSnapshot future = new LiveFeedSnapshot(LiveFeed.G, now.plusSeconds(120), List.of(), List.of());
         LiveFeedSnapshot current = new LiveFeedSnapshot(LiveFeed.G, now, List.of(), List.of());
-        PrintStream realError = System.err;
-        ByteArrayOutputStream captured = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(captured));
-        try {
+        StderrCapture captured = new StderrCapture();
+        try (captured) {
             assertFalse(updater.keepIfNewer(future));
             assertTrue(updater.keepIfNewer(current));
             assertFalse(updater.keepIfNewer(future));
             assertSame(current, updater.latestSnapshot(LiveFeed.G).orElseThrow());
-        } finally {
-            System.setErr(realError);
         }
-        assertEquals(2, captured.toString().lines().count());
-        assertTrue(captured.toString().contains("future"));
+        assertEquals(2, captured.text().lines().count());
+        assertTrue(captured.text().contains("future"));
     }
 
     @Test
@@ -191,16 +186,12 @@ class LiveFeedUpdaterTest {
                 previous.put(feed, snapshot);
                 assertTrue(updater.keepIfNewer(snapshot));
             }
-            PrintStream realError = System.err;
-            ByteArrayOutputStream captured = new ByteArrayOutputStream();
-            System.setErr(new PrintStream(captured));
-            try {
+            StderrCapture captured = new StderrCapture();
+            try (captured) {
                 updater.refreshAllFeeds();
-            } finally {
-                System.setErr(realError);
             }
 
-            List<String> errors = captured.toString().lines().toList();
+            List<String> errors = captured.text().lines().toList();
             assertEquals(5, errors.size());
             for (int index = 0; index < 5; index++) {
                 LiveFeed feed = LiveFeed.values()[index];
@@ -249,10 +240,8 @@ class LiveFeedUpdaterTest {
     @Test
     void staleAndMissingTimestampsAreNeverStoredEvenOnRepeatedDownloads() {
         LiveFeedUpdater updater = new LiveFeedUpdater(HttpClient.newHttpClient(), null);
-        PrintStream realError = System.err;
-        ByteArrayOutputStream captured = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(captured));
-        try {
+        StderrCapture captured = new StderrCapture();
+        try (captured) {
             for (Instant timestamp : List.of(Instant.now().minusSeconds(601), Instant.EPOCH)) {
                 LiveFeedSnapshot snapshot = new LiveFeedSnapshot(LiveFeed.G, timestamp, List.of(), List.of());
 
@@ -260,12 +249,10 @@ class LiveFeedUpdaterTest {
                 assertFalse(updater.keepIfNewer(snapshot));
                 assertTrue(updater.latestSnapshot(LiveFeed.G).isEmpty());
             }
-        } finally {
-            System.setErr(realError);
         }
 
-        assertTrue(captured.toString().contains("stale"));
-        assertFalse(captured.toString().contains("failed"));
+        assertTrue(captured.text().contains("stale"));
+        assertFalse(captured.text().contains("failed"));
     }
 
     @Test
@@ -274,20 +261,16 @@ class LiveFeedUpdaterTest {
         Instant now = Instant.now();
         LiveFeedSnapshot snapshot = new LiveFeedSnapshot(LiveFeed.G, now, List.of(), List.of());
         assertTrue(updater.keepIfNewer(snapshot));
-        PrintStream realError = System.err;
-        ByteArrayOutputStream captured = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(captured));
-        try {
+        StderrCapture captured = new StderrCapture();
+        try (captured) {
             updater.forgetSnapshotsOlderThan(now.plusSeconds(601));
             updater.forgetSnapshotsOlderThan(now.plusSeconds(616));
-        } finally {
-            System.setErr(realError);
         }
 
         assertTrue(updater.latestSnapshot(LiveFeed.G).isEmpty());
-        assertEquals(1, captured.toString().lines().count());
-        assertTrue(captured.toString().contains("stale"));
-        assertFalse(captured.toString().contains("failed"));
+        assertEquals(1, captured.text().lines().count());
+        assertTrue(captured.text().contains("stale"));
+        assertFalse(captured.text().contains("failed"));
     }
 
     @Test
@@ -295,16 +278,12 @@ class LiveFeedUpdaterTest {
         // Nothing listens on port 1, so every connection is refused.
         DatabaseConfig nowhere = new DatabaseConfig("jdbc:postgresql://localhost:1/none", "user", "secret");
         LiveFeedUpdater updater = new LiveFeedUpdater(HttpClient.newHttpClient(), new LivePositionStore(nowhere));
-        PrintStream realError = System.err;
-        ByteArrayOutputStream captured = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(captured));
-        try {
+        StderrCapture captured = new StderrCapture();
+        try (captured) {
             updater.savePositions(List.of(), Instant.now());
-        } finally {
-            System.setErr(realError);
         }
 
-        assertEquals(1, captured.toString().lines().count());
+        assertEquals(1, captured.text().lines().count());
     }
 
     @Test

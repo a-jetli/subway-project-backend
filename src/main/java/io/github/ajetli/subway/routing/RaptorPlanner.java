@@ -1,14 +1,22 @@
 package io.github.ajetli.subway.routing;
 
+import io.github.ajetli.subway.routing.Journey.Leg;
+import io.github.ajetli.subway.routing.Journey.LegType;
+import io.github.ajetli.subway.routing.Journey.RideStop;
 import io.github.ajetli.subway.routing.Timetable.Run;
 import io.github.ajetli.subway.routing.TransitNetwork.PatternStop;
 import io.github.ajetli.subway.routing.TransitNetwork.Walk;
+import io.github.ajetli.subway.schedule.Stop;
+import io.github.ajetli.subway.schedule.StopTime;
+import io.github.ajetli.subway.schedule.Trip;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * RAPTOR (Round-Based Public Transit Optimized Router, Delling, Pajor and Werneck, 2012).
@@ -26,11 +34,9 @@ public class RaptorPlanner {
     private static final int MAX_RIDES = 8;
 
     private final TransitNetwork network;
-    private final JourneyBuilder journeyBuilder;
 
     public RaptorPlanner(TransitNetwork network) {
         this.network = network;
-        this.journeyBuilder = new JourneyBuilder(network.schedule());
     }
 
     /** Journeys from the origin to the destination, fewest rides first. Empty if none is found. */
@@ -48,10 +54,106 @@ public class RaptorPlanner {
         for (int round = 1; round <= MAX_RIDES && search.hasStationsToScan(); round++) {
             Label bestArrival = search.runRound();
             if (bestArrival != null) {
-                journeys.add(journeyBuilder.build(bestArrival, departure));
+                journeys.add(buildJourney(bestArrival, departure, round));
             }
         }
         return journeys;
+    }
+
+    private Journey buildJourney(Label end, Instant requestedDeparture, int rides) {
+        List<Leg> legs = new ArrayList<>();
+        Label label = end;
+        while (label.previous() != null) {
+            if (label.kind() == Label.Kind.RIDE) {
+                legs.add(rideLeg(label));
+            } else if (label.kind() == Label.Kind.WALK) {
+                legs.add(walkLeg(label));
+            }
+            label = label.previous();
+        }
+        Collections.reverse(legs);
+        Instant departure = requestedDeparture;
+        if (!legs.isEmpty()) {
+            departure = legs.get(0).departure();
+        }
+        return new Journey(requestedDeparture, departure, Instant.ofEpochSecond(end.time()), rides, legs);
+    }
+
+    private Leg rideLeg(Label label) {
+        Run run = label.run();
+        Trip trip = run.trip();
+        String fromStationId = label.previous().stationId();
+        String directionLabel = network.schedule().directionLabel(fromStationId, trip.direction()).orElse(null);
+        Instant departure = Instant.ofEpochSecond(run.departures()[label.boardIndex()]);
+        Instant arrival = Instant.ofEpochSecond(label.time());
+        return new Leg(LegType.RIDE, trip.routeId(), directionLabel, trip.headsign(), trip.tripId(),
+                fromStationId, stationName(fromStationId), departure, label.stationId(), arrival,
+                rideStops(label));
+    }
+
+    // A pattern lists its trips' stations in stop_times order, so run index i is the trip's i-th stop time.
+    private List<RideStop> rideStops(Label label) {
+        Run run = label.run();
+        List<StopTime> stopTimes = network.schedule().stopTimesForTrip(run.trip().tripId());
+        List<RideStop> stops = new ArrayList<>();
+        for (int index = label.boardIndex(); index <= label.alightIndex(); index++) {
+            String stationId = network.schedule().stationIdOf(stopTimes.get(index).stopId());
+            long time = run.arrivals()[index];
+            if (index == label.boardIndex()) {
+                time = run.departures()[index];
+            }
+            stops.add(new RideStop(stationId, stationName(stationId), Instant.ofEpochSecond(time)));
+        }
+        return stops;
+    }
+
+    private Leg walkLeg(Label label) {
+        Label from = label.previous();
+        return new Leg(LegType.WALK, null, null, null, null,
+                from.stationId(), stationName(from.stationId()), Instant.ofEpochSecond(from.time()),
+                label.stationId(), Instant.ofEpochSecond(label.time()), List.of());
+    }
+
+    /** Null for the rider's own place, which has no station. */
+    private String stationName(String stationId) {
+        if (stationId == null) {
+            return null;
+        }
+        Optional<Stop> station = network.schedule().findStop(stationId);
+        if (station.isEmpty()) {
+            return stationId;
+        }
+        return station.get().name();
+    }
+
+    private record Label(Kind kind, String stationId, long time, Label previous, Run run, int boardIndex, int alightIndex) {
+
+        enum Kind {
+            /** Standing at an origin station, or the origin place, at the departure time. */
+            START,
+            /** Rode a train here. */
+            RIDE,
+            /** Walked here from the previous label's station or place. */
+            WALK,
+            /** Changed platforms inside the previous label's station, ready to board another train. */
+            CHANGE
+        }
+
+        static Label start(String stationId, long time) {
+            return new Label(Kind.START, stationId, time, null, null, -1, -1);
+        }
+
+        static Label ride(String stationId, long arrival, Label boardedFrom, Run run, int boardIndex, int alightIndex) {
+            return new Label(Kind.RIDE, stationId, arrival, boardedFrom, run, boardIndex, alightIndex);
+        }
+
+        static Label walk(String stationId, long arrival, Label walkedFrom) {
+            return new Label(Kind.WALK, stationId, arrival, walkedFrom, null, -1, -1);
+        }
+
+        static Label change(String stationId, long readyTime, Label arrivedBy) {
+            return new Label(Kind.CHANGE, stationId, readyTime, arrivedBy, null, -1, -1);
+        }
     }
 
     /** The state of one search. A new one per plan() call keeps searches from sharing labels. */
@@ -93,7 +195,7 @@ public class RaptorPlanner {
             }
             Map<String, Label> walkedTo = new LinkedHashMap<>();
             for (Label start : readyFromLastRound.values()) {
-                walkFrom(start, 0, walkedTo);
+                walkFrom(start, 0, false, walkedTo);
             }
             readyFromLastRound.putAll(walkedTo);
         }
@@ -118,7 +220,7 @@ public class RaptorPlanner {
                 int changeSeconds = network.changeSecondsAt(rideArrival.stationId());
                 long readyTime = rideArrival.time() + changeSeconds + spareSeconds;
                 improveReady(Label.change(rideArrival.stationId(), readyTime, rideArrival), readyThisRound);
-                walkFrom(rideArrival, spareSeconds, readyThisRound);
+                walkFrom(rideArrival, spareSeconds, true, readyThisRound);
             }
             readyFromLastRound = readyThisRound;
 
@@ -194,11 +296,11 @@ public class RaptorPlanner {
             reachDestination(rideArrival);
         }
 
-        private void walkFrom(Label arrival, int spareSecondsAfter, Map<String, Label> readyThisRound) {
+        private void walkFrom(Label arrival, int spareSecondsAfter, boolean canFinish, Map<String, Label> readyThisRound) {
             for (Walk walk : network.walksFrom(arrival.stationId())) {
                 Label walked = Label.walk(walk.toStationId(), arrival.time() + walk.seconds(), arrival);
                 // To a place, the walk out starts where the train stops, not after a transfer passage (see startAt).
-                if (!destination.atPlace()) {
+                if (canFinish && !destination.atPlace()) {
                     reachDestination(walked);
                 }
                 // A walk ends at the platform, so without spare time the rider can board right away.
@@ -212,10 +314,6 @@ public class RaptorPlanner {
 
         private void reachDestination(Label arrival) {
             if (!destination.includes(arrival.stationId())) {
-                return;
-            }
-            // Checked after the station, since counting rides follows the whole chain of labels.
-            if (arrival.rideCount() == 0) {
                 return;
             }
             Label end = arrival;

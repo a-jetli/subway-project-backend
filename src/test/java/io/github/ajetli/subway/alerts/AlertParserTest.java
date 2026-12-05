@@ -3,7 +3,6 @@ package io.github.ajetli.subway.alerts;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -13,14 +12,14 @@ class AlertParserTest {
 
     @Test
     void readsEveryAlertInTheFeed() throws Exception {
-        List<Alert> alerts = AlertParser.parse(readFixture());
+        List<Alert> alerts = AlertParser.parse(TestAlerts.readSample()).alerts();
 
         assertEquals(6, alerts.size());
     }
 
     @Test
     void readsAnAlertsTextLinesStationsAndPeriods() throws Exception {
-        Alert noL = find(AlertParser.parse(readFixture()), "lmm:planned_work:36192");
+        Alert noL = find(AlertParser.parse(TestAlerts.readSample()).alerts(), "lmm:planned_work:36192");
 
         assertEquals("Planned - Part Suspended", noL.type());
         assertEquals("In Brooklyn, no [L] between Broadway Junction and Livonia Av", noL.headline());
@@ -32,7 +31,7 @@ class AlertParserTest {
 
     @Test
     void anAlertAppliesOnlyInsideOneOfItsPeriods() throws Exception {
-        Alert noL = find(AlertParser.parse(readFixture()), "lmm:planned_work:36192");
+        Alert noL = find(AlertParser.parse(TestAlerts.readSample()).alerts(), "lmm:planned_work:36192");
         ActivePeriod first = noL.activePeriods().get(0);
         ActivePeriod second = noL.activePeriods().get(1);
 
@@ -43,11 +42,23 @@ class AlertParserTest {
 
     @Test
     void aPeriodWithNoEndLastsWhileTheAlertIsInTheFeed() throws Exception {
-        Alert delays = find(AlertParser.parse(readFixture()), "lmm:alert:278638:26");
+        Alert delays = find(AlertParser.parse(TestAlerts.readSample()).alerts(), "lmm:alert:278638:26");
         ActivePeriod period = delays.activePeriods().get(0);
 
         assertTrue(period.isOpenEnded());
         assertTrue(delays.periodAt(Instant.parse("2030-01-01T00:00:00Z")).isPresent());
+    }
+
+    @Test
+    void aPeriodWithAnExplicitNullEndStaysOpen() {
+        String json = """
+                {"entity":[{"alert":{"active_period":[{"start":1,"end":null}]}}]}
+                """;
+
+        Alert alert = AlertParser.parse(json.getBytes()).alerts().get(0);
+
+        assertTrue(alert.activePeriods().get(0).isOpenEnded());
+        assertTrue(alert.periodAt(Instant.parse("2030-01-01T00:00:00Z")).isPresent());
     }
 
     @Test
@@ -59,7 +70,7 @@ class AlertParserTest {
                   "description_text":{"translation":[{"text":"Take the bus.","language":"en"}]},
                   "transit_realtime.mercury_alert":{"alert_type":"Suspended","created_at":1000}}}]}""";
 
-        Alert alert = AlertParser.parse(json.getBytes()).get(0);
+        Alert alert = AlertParser.parse(json.getBytes()).alerts().get(0);
 
         assertEquals("No [7]", alert.headline());
         assertEquals("Take the bus.", alert.description());
@@ -73,11 +84,5 @@ class AlertParserTest {
             }
         }
         throw new AssertionError("No alert " + alertId);
-    }
-
-    private static byte[] readFixture() throws Exception {
-        try (InputStream file = AlertParserTest.class.getResourceAsStream("/alerts/subway-alerts.json")) {
-            return file.readAllBytes();
-        }
     }
 }

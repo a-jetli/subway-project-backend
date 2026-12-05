@@ -67,11 +67,12 @@ public class Main {
         apiServer.start();
         System.out.println("API ready at http://localhost:" + API_PORT + "/api/stations");
 
-        ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
-        // Hourly schedule refresh is off for now, so every run uses the newest version already in Postgres.
-        // timer.scheduleWithFixedDelay(scheduleUpdater::downloadAndSwitch, 1, 1, TimeUnit.HOURS);
-        timer.scheduleWithFixedDelay(liveFeedUpdater::refreshAllFeeds, 0, LIVE_REFRESH_SECONDS, TimeUnit.SECONDS);
-        timer.scheduleWithFixedDelay(alertsUpdater::refresh, 0, ALERTS_REFRESH_SECONDS, TimeUnit.SECONDS);
+        ScheduledExecutorService liveTimer = Executors.newSingleThreadScheduledExecutor();
+        liveTimer.scheduleWithFixedDelay(liveFeedUpdater::refreshAllFeeds, 0, LIVE_REFRESH_SECONDS, TimeUnit.SECONDS);
+        liveTimer.scheduleWithFixedDelay(alertsUpdater::refresh, 0, ALERTS_REFRESH_SECONDS, TimeUnit.SECONDS);
+        // A schedule download and save takes 17 to 105 seconds. On its own thread it doesn't hold up live updates.
+        ScheduledExecutorService scheduleTimer = Executors.newSingleThreadScheduledExecutor();
+        scheduleTimer.scheduleWithFixedDelay(scheduleUpdater::downloadAndSwitch, 1, 1, TimeUnit.HOURS);
     }
 
     /**

@@ -69,6 +69,15 @@ public class TestScheduleZip {
             103,294,238 St,Van Cortlandt,Manhattan
             """;
 
+    public static Schedule parse(Path folder) throws IOException {
+        return parse(folder, validFiles());
+    }
+
+    public static Schedule parse(Path folder, Map<String, String> files) throws IOException {
+        Path zip = write(folder.resolve("schedule.zip"), files);
+        return ScheduleParser.parse(zip, writeStations(folder));
+    }
+
     public static Path writeStations(Path folder) throws IOException {
         return Files.writeString(folder.resolve("stations.csv"), STATIONS_CSV);
     }
