@@ -48,6 +48,27 @@ import org.junit.jupiter.api.Test;
 class LiveFeedUpdaterTest {
 
     @Test
+    void cancelledDownloadsLogThatTheFeedTimedOut() {
+        HttpClient client = new TestHttpClient() {
+            @Override
+            public <T> CompletableFuture<HttpResponse<T>> sendAsync(
+                    HttpRequest request, HttpResponse.BodyHandler<T> handler) {
+                return new CompletableFuture<>();
+            }
+        };
+        LiveFeedUpdater updater = new LiveFeedUpdater(client, new RecordingPositionStore(), Duration.ofMillis(10));
+        StderrCapture log = new StderrCapture();
+        try (log) {
+            updater.refreshAllFeeds();
+        }
+
+        for (LiveFeed feed : LiveFeed.values()) {
+            assertTrue(log.text().contains("Live feed " + feed
+                    + " failed, keeping the previous snapshot: feed timed out"), log.text());
+        }
+    }
+
+    @Test
     void stalledBodiesDoNotBlockHealthyFeedsOrTheNextRefresh() throws Exception {
         try (FakeFeedServer server = new FakeFeedServer(0);
              HttpClient delegate = HttpClient.newHttpClient()) {

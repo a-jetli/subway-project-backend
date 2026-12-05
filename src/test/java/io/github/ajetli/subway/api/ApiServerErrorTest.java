@@ -9,6 +9,8 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpPrincipal;
 import io.github.ajetli.subway.DatabaseConfig;
 import io.github.ajetli.subway.StderrCapture;
+import io.github.ajetli.subway.places.Place;
+import io.github.ajetli.subway.places.PlaceSearch;
 import io.github.ajetli.subway.realtime.LivePositionStore;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -16,9 +18,58 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ApiServerErrorTest {
+
+    @Test
+    void interruptedPlaceSearchRestoresTheInterruptFlag() throws Exception {
+        PlaceSearch interruptedSearch = new PlaceSearch(null, null) {
+            @Override
+            public List<Place> search(String text) throws InterruptedException {
+                throw new InterruptedException("Place search interrupted");
+            }
+        };
+        ApiServer server = new ApiServer(0, () -> null, null, null, null, interruptedSearch);
+        TestExchange exchange = new TestExchange("/api/places?q=park", new ByteArrayOutputStream());
+        try (StderrCapture log = new StderrCapture()) {
+            server.handle(exchange);
+
+            assertEquals(500, exchange.getResponseCode());
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+            server.stop();
+        }
+    }
+
+    // TestExchange writes to memory. Over a real socket, an interrupt flag set before the reply
+    // makes the JDK server close the connection with nothing sent.
+    @Test
+    void interruptedPlaceSearchStillSends500OverARealConnection() throws Exception {
+        PlaceSearch interruptedSearch = new PlaceSearch(null, null) {
+            @Override
+            public List<Place> search(String text) throws InterruptedException {
+                throw new InterruptedException("Place search interrupted");
+            }
+        };
+        ApiServer server = new ApiServer(0, () -> null, null, null, null, interruptedSearch);
+        server.start();
+        try (StderrCapture log = new StderrCapture();
+             HttpClient client = HttpClient.newHttpClient()) {
+            URI uri = URI.create("http://localhost:" + server.port() + "/api/places?q=park");
+            HttpResponse<String> response = client.send(
+                    HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofString());
+
+            assertEquals(500, response.statusCode());
+        } finally {
+            server.stop();
+        }
+    }
 
     @Test
     void aFailureBeforeHeadersSends500AndLogsTheStackTrace() throws Exception {

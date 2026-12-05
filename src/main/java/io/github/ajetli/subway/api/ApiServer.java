@@ -114,11 +114,13 @@ public class ApiServer {
     }
 
     void handle(HttpExchange exchange) throws IOException {
+        boolean interrupted = false;
         try {
             route(exchange);
         } catch (BadRequestException e) {
             sendJson(exchange, 400, new ApiJson.Error(e.getMessage()));
         } catch (Exception e) {
+            interrupted = e instanceof InterruptedException;
             System.err.println("API request " + exchange.getRequestURI() + " failed:");
             e.printStackTrace(System.err);
             if (exchange.getResponseCode() == -1) {
@@ -126,6 +128,10 @@ public class ApiServer {
             }
         } finally {
             exchange.close();
+            // Restored only after the reply: with the flag set, the socket write fails and the client gets nothing.
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

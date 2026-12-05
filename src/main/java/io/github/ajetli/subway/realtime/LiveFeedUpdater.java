@@ -142,6 +142,8 @@ public class LiveFeedUpdater {
             if (keepIfNewer(snapshot)) {
                 return snapshot.positions();
             }
+        } catch (CancellationException e) {
+            System.err.println("Live feed " + feed + " failed, keeping the previous snapshot: feed timed out");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
