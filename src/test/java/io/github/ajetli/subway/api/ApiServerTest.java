@@ -67,7 +67,7 @@ class ApiServerTest {
         placeCache = new PlaceCache(database.config());
         // No Nominatim: place search answers only from the cache, so no test ever reaches OpenStreetMap.
         server = new ApiServer(0, () -> schedule, liveFeedUpdater, positionStore, noAlertsYet(),
-                new PlaceSearch(null, placeCache));
+                new PlaceSearch(null, placeCache), "*");
         server.start();
     }
 
@@ -300,7 +300,7 @@ class ApiServerTest {
         Path zip = TestScheduleZip.write(tempFolder.resolve("schedule.zip"), TestScheduleZip.validFiles());
         Schedule schedule = ScheduleParser.parse(zip, TestScheduleZip.writeStations(tempFolder));
         ApiServer serverWithoutDatabase = new ApiServer(0, () -> schedule, new LiveFeedUpdater(client, downStore), downStore,
-                noAlertsYet(), null);
+                noAlertsYet(), null, "*");
         serverWithoutDatabase.start();
         try {
             HttpResponse<String> response = client.send(HttpRequest.newBuilder(
@@ -311,6 +311,23 @@ class ApiServerTest {
             assertEquals(0, jsonMapper.readTree(response.body()).size());
         } finally {
             serverWithoutDatabase.stop();
+        }
+    }
+
+    @Test
+    void aConfiguredOriginIsTheOnlySiteAllowedToRead() throws Exception {
+        String frontend = "https://subway.example.com";
+        ApiServer narrowServer = new ApiServer(0, () -> schedule, new LiveFeedUpdater(client, positionStore),
+                positionStore, noAlertsYet(), null, frontend);
+        narrowServer.start();
+        try {
+            HttpResponse<String> response = client.send(HttpRequest.newBuilder(
+                    URI.create("http://localhost:" + narrowServer.port() + "/api/routes")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+
+            assertEquals(frontend, response.headers().firstValue("Access-Control-Allow-Origin").orElseThrow());
+        } finally {
+            narrowServer.stop();
         }
     }
 
@@ -337,7 +354,7 @@ class ApiServerTest {
                 throw new IllegalStateException(exception);
             }
             return schedule;
-        }, new LiveFeedUpdater(client, positionStore), positionStore, noAlertsYet(), null);
+        }, new LiveFeedUpdater(client, positionStore), positionStore, noAlertsYet(), null, "*");
         concurrentServer.start();
         URI routesUri = URI.create("http://127.0.0.1:" + concurrentServer.port() + "/api/routes");
         var blockedResponse = client.sendAsync(HttpRequest.newBuilder(routesUri).build(),

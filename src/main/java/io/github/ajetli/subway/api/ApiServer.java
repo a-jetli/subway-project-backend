@@ -69,6 +69,7 @@ public class ApiServer {
     private final LivePositionStore positionStore;
     private final AlertsUpdater alertsUpdater;
     private final PlaceSearch placeSearch;
+    private final String allowedOrigin;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
     // Rebuilt only when the schedule changes, because the matcher and line paths read every trip.
@@ -86,12 +87,14 @@ public class ApiServer {
      * The supplier must support concurrent requests. Port 0 picks any free port, which tests use.
      */
     public ApiServer(int port, Supplier<Schedule> currentSchedule, LiveFeedUpdater liveFeedUpdater,
-                     LivePositionStore positionStore, AlertsUpdater alertsUpdater, PlaceSearch placeSearch) throws IOException {
+                     LivePositionStore positionStore, AlertsUpdater alertsUpdater, PlaceSearch placeSearch,
+                     String allowedOrigin) throws IOException {
         this.currentSchedule = currentSchedule;
         this.liveFeedUpdater = liveFeedUpdater;
         this.positionStore = positionStore;
         this.alertsUpdater = alertsUpdater;
         this.placeSearch = placeSearch;
+        this.allowedOrigin = allowedOrigin;
         this.server = HttpServer.create(new InetSocketAddress(port), 0);
         // Two, so one slow request (Postgres, or a place search waiting on Nominatim) can't hold up the rest.
         this.requestExecutor = Executors.newFixedThreadPool(2);
@@ -139,7 +142,7 @@ public class ApiServer {
         String method = exchange.getRequestMethod();
         if (method.equals("HEAD")) {
             // JDK's HttpServer forbids writing a response body for HEAD.
-            exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+            exchange.getResponseHeaders().set("Access-Control-Allow-Origin", allowedOrigin);
             exchange.sendResponseHeaders(405, -1);
             return;
         }
@@ -330,9 +333,10 @@ public class ApiServer {
     private void sendJson(HttpExchange exchange, int status, Object body) throws IOException {
         byte[] json = jsonMapper.writeValueAsBytes(body);
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-        // The frontend runs on a different address than this server, so the browser needs this
-        // header before it lets the page read the response. The data is public, so any site may read it.
-        exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+        // The frontend runs on a different address than this server, so the browser needs this header before it
+        // lets the page read the response. Deployed, it names only our frontend, so other websites can't use
+        // /api/places as a free Nominatim proxy from their visitors' browsers.
+        exchange.getResponseHeaders().set("Access-Control-Allow-Origin", allowedOrigin);
         // Caches between us and the browser must keep the gzipped and plain copies apart.
         exchange.getResponseHeaders().set("Vary", "Accept-Encoding");
         byte[] responseBytes = json;

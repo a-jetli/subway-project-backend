@@ -34,7 +34,7 @@ class ApiServerErrorTest {
                 throw new InterruptedException("Place search interrupted");
             }
         };
-        ApiServer server = new ApiServer(0, () -> null, null, null, null, interruptedSearch);
+        ApiServer server = new ApiServer(0, () -> null, null, null, null, interruptedSearch, "*");
         TestExchange exchange = new TestExchange("/api/places?q=park", new ByteArrayOutputStream());
         try (StderrCapture log = new StderrCapture()) {
             server.handle(exchange);
@@ -57,7 +57,7 @@ class ApiServerErrorTest {
                 throw new InterruptedException("Place search interrupted");
             }
         };
-        ApiServer server = new ApiServer(0, () -> null, null, null, null, interruptedSearch);
+        ApiServer server = new ApiServer(0, () -> null, null, null, null, interruptedSearch, "*");
         server.start();
         try (StderrCapture log = new StderrCapture();
              HttpClient client = HttpClient.newHttpClient()) {
@@ -107,7 +107,7 @@ class ApiServerErrorTest {
         LivePositionStore positionStore = new LivePositionStore(DatabaseConfig.fromEnvironment(System.getenv()));
         ApiServer server = new ApiServer(0, () -> {
             throw new IllegalStateException("Schedule unavailable");
-        }, null, positionStore, null, null);
+        }, null, positionStore, null, null, "*");
         StderrCapture log = new StderrCapture();
         try (log) {
             server.handle(exchange);

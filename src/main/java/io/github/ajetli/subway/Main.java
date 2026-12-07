@@ -29,6 +29,8 @@ public class Main {
     private static final int ALERTS_REFRESH_SECONDS = 60;
     private static final int API_PORT = 8080;
     private static final String NOMINATIM_URL = "https://nominatim.openstreetmap.org";
+    // Any website may read the API unless SUBWAY_ALLOWED_ORIGIN names the one frontend that may.
+    private static final String ANY_ORIGIN = "*";
 
     public static void main(String[] args) throws Exception {
         HttpClient httpClient = HttpClient.newBuilder()
@@ -63,7 +65,7 @@ public class Main {
         // Bind the API port before starting background work, so a taken port leaves no timer running.
         PlaceSearch placeSearch = new PlaceSearch(nominatimFromEnvironment(httpClient), new PlaceCache(databaseConfig));
         ApiServer apiServer = new ApiServer(API_PORT, scheduleUpdater::currentSchedule, liveFeedUpdater, livePositionStore,
-                alertsUpdater, placeSearch);
+                alertsUpdater, placeSearch, System.getenv().getOrDefault("SUBWAY_ALLOWED_ORIGIN", ANY_ORIGIN));
         apiServer.start();
         System.out.println("API ready at http://localhost:" + API_PORT + "/api/stations");
 
