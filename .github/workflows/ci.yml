@@ -5,6 +5,8 @@ name: CI
 on:
   push:
   pull_request:
+  # Adds a "Run workflow" button on the Actions tab, to test and redeploy main without a new commit.
+  workflow_dispatch:
 
 jobs:
   test:
@@ -43,7 +45,7 @@ jobs:
   deploy:
     needs: test
     if: >-
-      github.event_name == 'push'
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && github.ref == 'refs/heads/main'
       && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
