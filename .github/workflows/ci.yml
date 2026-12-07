@@ -1,5 +1,5 @@
 # Runs every test on each push and pull request, against a real Postgres.
-# Deploying to the server is not set up yet.
+# A green push to main then deploys to the EC2 server (the deploy job below).
 name: CI
 
 on:
@@ -37,3 +37,48 @@ jobs:
         env:
           SUBWAY_REQUIRE_DB: "true"
         run: mvn -B test
+
+  # Ships main to the EC2 server once the tests pass: SSH in and run the same commands you would by hand.
+  # Off until the repo variable DEPLOY_ENABLED is true and the EC2_HOST, EC2_USER, EC2_SSH_KEY secrets exist.
+  deploy:
+    needs: test
+    if: >-
+      github.event_name == 'push'
+      && github.ref == 'refs/heads/main'
+      && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    # A second push waits for the first deploy instead of rebuilding over it.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - name: Load the SSH key
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          # Written to a file, not passed as an argument, because command lines show in the process list.
+          printf '%s\n' "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          ssh-keyscan -H "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Pull and restart on the server
+        run: |
+          ssh -i ~/.ssh/deploy "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}" \
+            'set -e
+             cd ~/subway-project
+             git pull --ff-only
+             docker compose --profile app up -d --build --remove-orphans
+             # Dangling images only: the previous tagged image stays as the rollback.
+             docker image prune -f'
+
+      - name: Check the public address answers
+        # Through the tunnel, the path a real visitor takes. Retried while the backend loads the schedule.
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS --max-time 10 "https://subway-api.ajetli.com/api/status" > /dev/null; then
+              echo "healthy"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "the backend did not answer after the deploy"
+          exit 1
