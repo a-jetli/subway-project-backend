@@ -1,0 +1,39 @@
+# Runs every test on each push and pull request, against a real Postgres.
+# Deploying to the server is not set up yet.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      # Same major version and login as docker-compose.yml, so tests here see the database production uses.
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: subway
+          POSTGRES_USER: subway
+          POSTGRES_PASSWORD: subway_local
+        ports:
+          - 5432:5432
+        # Without this, tests can start before Postgres accepts connections.
+        options: >-
+          --health-cmd "pg_isready -U subway -d subway"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Run the tests
+        # Database tests fail here instead of skipping, so a broken Postgres can't produce a green run.
+        env:
+          SUBWAY_REQUIRE_DB: "true"
+        run: mvn -B test

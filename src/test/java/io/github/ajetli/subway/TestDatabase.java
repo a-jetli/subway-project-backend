@@ -14,7 +14,8 @@ import java.util.UUID;
  * A throwaway Postgres schema (a named section of the database with its own tables) for one test,
  * with every table from schema.sql already created,
  * so tests never touch the app's real tables. Needs the local Postgres from docker-compose.yml;
- * without it, tests that use this are skipped, not failed.
+ * without it, tests that use this are skipped, not failed. CI sets SUBWAY_REQUIRE_DB=true so a missing
+ * Postgres fails the run instead of passing it with every database test skipped.
  */
 public class TestDatabase implements AutoCloseable {
 
@@ -35,7 +36,12 @@ public class TestDatabase implements AutoCloseable {
 
     public static TestDatabase create() throws SQLException, IOException {
         DatabaseConfig localConfig = DatabaseConfig.fromEnvironment(System.getenv());
-        assumeTrue(isReachable(localConfig), "Postgres isn't running. Start it with: docker compose up -d");
+        boolean reachable = isReachable(localConfig);
+        boolean required = "true".equals(System.getenv("SUBWAY_REQUIRE_DB"));
+        if (required && !reachable) {
+            throw new IllegalStateException("SUBWAY_REQUIRE_DB is true but Postgres can't be reached at " + localConfig.url());
+        }
+        assumeTrue(reachable, "Postgres isn't running. Start it with: docker compose up -d");
         String schemaName = "test_" + UUID.randomUUID().toString().replace("-", "");
         TestDatabase database = new TestDatabase(localConfig, schemaName);
         database.execute(localConfig, "CREATE SCHEMA " + schemaName);
