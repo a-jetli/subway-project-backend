@@ -30,6 +30,10 @@ services:
       SUBWAY_DB_URL: jdbc:postgresql://database:5432/subway
       SUBWAY_DB_PASSWORD: ${SUBWAY_DB_PASSWORD:-subway_local}
       SUBWAY_ALLOWED_ORIGIN: ${SUBWAY_ALLOWED_ORIGIN:-*}
+      # Java's default heap cap is a quarter of the machine's memory, about 480 MB on a 2 GB server. The hourly
+      # schedule refresh briefly holds two schedules (about 132 MB each), so give it room. Measured on the server
+      # 2026-12-07: the whole container used 472 MB between refreshes.
+      JAVA_TOOL_OPTIONS: -Xmx700m
     ports:
       # Loopback only. Public traffic arrives through a Cloudflare Tunnel running on the same machine.
       - "127.0.0.1:8080:8080"
