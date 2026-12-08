@@ -70,11 +70,30 @@ public class Main {
         System.out.println("API ready at http://localhost:" + API_PORT + "/api/stations");
 
         ScheduledExecutorService liveTimer = Executors.newSingleThreadScheduledExecutor();
-        liveTimer.scheduleWithFixedDelay(liveFeedUpdater::refreshAllFeeds, 0, LIVE_REFRESH_SECONDS, TimeUnit.SECONDS);
-        liveTimer.scheduleWithFixedDelay(alertsUpdater::refresh, 0, ALERTS_REFRESH_SECONDS, TimeUnit.SECONDS);
+        Runnable liveRefresh = keepTimerAlive("Live feed refresh", liveFeedUpdater::refreshAllFeeds);
+        Runnable alertsRefresh = keepTimerAlive("Alerts refresh", alertsUpdater::refresh);
+        liveTimer.scheduleWithFixedDelay(liveRefresh, 0, LIVE_REFRESH_SECONDS, TimeUnit.SECONDS);
+        liveTimer.scheduleWithFixedDelay(alertsRefresh, 0, ALERTS_REFRESH_SECONDS, TimeUnit.SECONDS);
         // A schedule download and save takes 17 to 105 seconds. On its own thread it doesn't hold up live updates.
         ScheduledExecutorService scheduleTimer = Executors.newSingleThreadScheduledExecutor();
-        scheduleTimer.scheduleWithFixedDelay(scheduleUpdater::downloadAndSwitch, 1, 1, TimeUnit.HOURS);
+        Runnable scheduleRefresh = keepTimerAlive("Schedule refresh", scheduleUpdater::downloadAndSwitch);
+        scheduleTimer.scheduleWithFixedDelay(scheduleRefresh, 1, 1, TimeUnit.HOURS);
+    }
+
+    /**
+     * Anything a timer task throws, even an Error, cancels every later run of it without printing a word.
+     * That silently stopped the hourly schedule refresh on 2026-12-07. Each task already logs its own
+     * exceptions; this catches whatever is left, logs it, and lets the timer run the task again next time.
+     * Running out of memory doesn't reach here: the Docker setup makes Java exit on it so Docker restarts the app.
+     */
+    static Runnable keepTimerAlive(String taskName, Runnable task) {
+        return () -> {
+            try {
+                task.run();
+            } catch (Throwable problem) {
+                System.err.println(taskName + " failed, will run again next time: " + problem);
+            }
+        };
     }
 
     /**
